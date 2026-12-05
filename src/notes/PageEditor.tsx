@@ -12,6 +12,8 @@ import { Popover, TagLabels, TagPicker } from "../ui/TagPicker";
 import {
   type Edit,
   checkLines,
+  History,
+  type Snapshot,
   continueList,
   indentLines,
   insertText,
@@ -100,11 +102,50 @@ export function PageEditor(props: Props) {
     pending.current = window.setTimeout(flush, SAVE_DELAY_MS);
   };
 
-  const apply = (edit: Edit) => {
-    selection.current = { start: edit.start, end: edit.end };
-    write(edit.value);
-    setCursor(edit.start);
+  const history = useRef(new History());
+  /** The selection as it was before the latest change, for undo. */
+  const lastSel = useRef({ start: 0, end: 0 });
+
+  const current = (): Snapshot => {
+    const el = area.current;
+    return {
+      value: latest.current.body,
+      start: el ? el.selectionStart : lastSel.current.start,
+      end: el ? el.selectionEnd : lastSel.current.end,
+    };
   };
+
+  /** Puts in an edit the editor makes itself (Tab, lists, checkboxes, dates), as one undo step. */
+  const apply = (edit: Edit) => {
+    if (edit.value !== latest.current.body) history.current.record(current());
+    restore(edit);
+  };
+
+  const restore = (snap: Snapshot) => {
+    selection.current = { start: snap.start, end: snap.end };
+    lastSel.current = { start: snap.start, end: snap.end };
+    write(snap.value);
+    setCursor(snap.start);
+  };
+
+  const undo = (redo: boolean) => {
+    const snap = redo ? history.current.redo(current()) : history.current.undo(current());
+    if (snap) restore(snap);
+  };
+
+  // Undo asked for some other way than the keyboard (a phone keyboard's undo key, say).
+  useEffect(() => {
+    const el = area.current;
+    if (!el) return;
+    const onBeforeInput = (e: InputEvent) => {
+      if (e.inputType === "historyUndo" || e.inputType === "historyRedo") {
+        e.preventDefault();
+        undo(e.inputType === "historyRedo");
+      }
+    };
+    el.addEventListener("beforeinput", onBeforeInput);
+    return () => el.removeEventListener("beforeinput", onBeforeInput);
+  });
 
   const mentions = useMemo(() => findDateMentions(body), [body]);
   const reminderOn = (date: Temporal.PlainDate) => reminders.find((r) => r.at.toPlainDate().equals(date));
@@ -128,7 +169,15 @@ export function PageEditor(props: Props) {
   const today = Temporal.Now.plainDateISO(zone);
 
   function onKeyDown(e: React.KeyboardEvent<HTMLTextAreaElement>) {
+    if (e.nativeEvent.isComposing) return;
     const { value, selectionStart: start, selectionEnd: end } = e.currentTarget;
+    const mod = e.ctrlKey || e.metaKey;
+    const key = e.key.toLowerCase();
+    if (mod && !e.altKey && (key === "z" || key === "y")) {
+      e.preventDefault();
+      undo(key === "y" || e.shiftKey);
+      return;
+    }
     let edit: Edit | null = null;
     if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) edit = toggleTaskAtCursor(value, start);
     else if (e.key === "Enter" && !e.shiftKey) {
@@ -148,13 +197,22 @@ export function PageEditor(props: Props) {
   }
 
   function onInput(e: React.ChangeEvent<HTMLTextAreaElement>) {
-    const { value, selectionStart } = e.currentTarget;
-    const expanded = expandShortcutBeforeCursor(value, selectionStart, today);
-    if (expanded) apply({ value: expanded.value, start: expanded.cursor, end: expanded.cursor });
-    else {
-      write(value);
-      setCursor(selectionStart);
+    const { value, selectionStart, selectionEnd } = e.currentTarget;
+    const native = e.nativeEvent as InputEvent;
+    const inserting = native.inputType === "insertText" || native.inputType === "insertCompositionText";
+    const typing = inserting || native.inputType === "deleteContentBackward" || native.inputType === "deleteContentForward";
+    history.current.record({ value: latest.current.body, ...lastSel.current }, typing);
+    const expanded = inserting ? expandShortcutBeforeCursor(value, selectionStart, today) : null;
+    if (expanded) {
+      // The typed space and the date it made are separate steps: undo brings back "@tomorrow".
+      history.current.record({ value, start: selectionStart, end: selectionEnd });
+      restore({ value: expanded.value, start: expanded.cursor, end: expanded.cursor });
+      return;
     }
+    if (typing && !/\s/.test(native.data ?? "")) history.current.typed(selectionStart);
+    lastSel.current = { start: selectionStart, end: selectionEnd };
+    write(value);
+    setCursor(selectionStart);
   }
 
   function insertDate(date: Temporal.PlainDate) {
@@ -162,25 +220,28 @@ export function PageEditor(props: Props) {
     if (!el) return;
     const start = el.selectionStart;
     const before = start > 0 && !/\s/.test(body[start - 1]) ? " " : "";
-    apply(insertText(body, start, el.selectionEnd, `${before}${writeDate(date)} `));
     el.focus();
+    apply(insertText(body, start, el.selectionEnd, `${before}${writeDate(date)} `));
   }
 
   /** Ticks a box while writing, leaving the cursor where it was. */
   function tickWhileWriting(line: number) {
     const el = area.current;
-    if (el && document.activeElement === el) selection.current = { start: el.selectionStart, end: el.selectionEnd };
-    write(toggleTaskLine(body, line));
+    if (el && document.activeElement === el) {
+      const { selectionStart: start, selectionEnd: end } = el;
+      apply({ value: toggleTaskLine(body, line), start, end });
+    } else write(toggleTaskLine(body, line));
   }
 
   function addCheckboxes() {
     const el = area.current;
     if (!el) return;
-    apply(toggleCheckboxes(body, el.selectionStart, el.selectionEnd));
     el.focus();
+    apply(toggleCheckboxes(body, el.selectionStart, el.selectionEnd));
   }
 
   const checks = useMemo(() => checkLines(body), [body]);
+  const titleLine = useMemo(() => titleLineOf(body), [body]);
 
   /**
    * Our own right-click menu on the page text, so it can offer Checkbox. Shift
@@ -349,7 +410,11 @@ export function PageEditor(props: Props) {
                   <Fragment key={i}>
                     {i > 0 && "\n"}
                     {typeof l === "string" ? (
-                      l
+                      i === titleLine ? (
+                        <span className="mirror-title">{l}</span>
+                      ) : (
+                        l
+                      )
                     ) : (
                       <>
                         {l.lead}
@@ -382,7 +447,11 @@ export function PageEditor(props: Props) {
                 }
                 onChange={onInput}
                 onKeyDown={onKeyDown}
-                onSelect={(e) => setCursor(e.currentTarget.selectionStart)}
+                onSelect={(e) => {
+                  const { selectionStart: start, selectionEnd: end } = e.currentTarget;
+                  lastSel.current = { start, end };
+                  setCursor(start);
+                }}
                 onContextMenu={onTextMenu}
                 onBlur={flush}
               />
@@ -536,6 +605,17 @@ export function PageEditor(props: Props) {
       )}
     </div>
   );
+}
+
+/**
+ * The line Read shows as the title (see Markdown): the first line with text,
+ * unless it is a heading, list or code. Writing marks it without changing its
+ * size, since the textarea above can't size one line differently.
+ */
+function titleLineOf(body: string): number {
+  const lines = body.split("\n");
+  const at = lines.findIndex((l) => l.trim());
+  return at >= 0 && !/^\s*(#|[-*>]\s|\d+\.\s|```)/.test(lines[at]) ? at : -1;
 }
 
 function wrap(value: string, start: number, end: number, mark: string): Edit {
