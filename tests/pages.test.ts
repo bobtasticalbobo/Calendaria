@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { type Chapter, DEFAULT_CHAPTER_ID, DEFAULT_NOTEBOOK_ID, type Notebook } from "../src/db/notebooks";
 import type { NoteReminder } from "../src/db/noteReminders";
 import type { Note } from "../src/db/notes";
-import { continueList, indentLines, toggleTaskAtCursor, toggleTaskLine } from "../src/notes/editing";
+import { History, continueList, indentLines, toggleTaskAtCursor, toggleTaskLine } from "../src/notes/editing";
 import {
   expandDateShortcut,
   expandShortcutBeforeCursor,
@@ -135,8 +135,52 @@ describe("editing", () => {
   });
 
   it("indents and outdents the selected lines", () => {
-    expect(indentLines("a\nb\nc", 0, 3, false)).toEqual({ value: "  a\n  b\nc", start: 2, end: 7 });
-    expect(indentLines("  a\n b", 0, 6, true).value).toBe("a\nb");
+    expect(indentLines("a\nb\nc", 0, 3, false)).toEqual({ value: "\ta\n\tb\nc", start: 1, end: 5 });
+    expect(indentLines("\ta\n  b\n c", 0, 9, true).value).toBe("a\nb\nc");
+    expect(indentLines("\t\ta", 2, 2, true)).toEqual({ value: "\ta", start: 1, end: 1 });
+  });
+
+  it("keeps the cursor on the same character when indenting", () => {
+    expect(indentLines("- [ ] eggs", 10, 10, false)).toEqual({ value: "\t- [ ] eggs", start: 11, end: 11 });
+    // A selection ending at the start of a line leaves that line alone.
+    expect(indentLines("a\nb\nc", 0, 2, false).value).toBe("\ta\nb\nc");
+  });
+});
+
+describe("page undo", () => {
+  const at = (value: string, cursor = value.length) => ({ value, start: cursor, end: cursor });
+
+  it("undoes a word typed in one go as one step, and redoes it", () => {
+    const h = new History();
+    let text = "";
+    for (const [i, ch] of [..."hello"].entries()) {
+      h.record(at(text), true, 1000 + i * 100);
+      text += ch;
+      h.typed(text.length);
+    }
+    expect(h.undo(at(text))).toEqual(at(""));
+    expect(h.redo(at(""))).toEqual(at("hello"));
+  });
+
+  it("starts a new step after a pause, a space or a cursor jump", () => {
+    const h = new History();
+    h.record(at(""), true, 0);
+    h.typed(1);
+    h.record(at("a"), true, 5000); // pause
+    h.typed(2);
+    h.record(at("ab", 0), true, 5100); // cursor moved to the start
+    expect(h.undo(at("xab", 1))).toEqual(at("ab", 0));
+    expect(h.undo(at("ab", 0))).toEqual(at("a"));
+    expect(h.undo(at("a"))).toEqual(at(""));
+    expect(h.undo(at(""))).toBeNull();
+  });
+
+  it("keeps an editor change (Tab, a tick) as its own step and drops redo after a new change", () => {
+    const h = new History();
+    h.record(at("- [ ] eggs"));
+    expect(h.undo(at("\t- [ ] eggs", 11))).toEqual(at("- [ ] eggs"));
+    h.record(at("- [ ] eggs"));
+    expect(h.redo(at("- [x] eggs"))).toBeNull();
   });
 });
 

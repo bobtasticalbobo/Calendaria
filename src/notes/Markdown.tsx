@@ -139,7 +139,9 @@ export function Markdown({ body, handlers: h }: { body: string; handlers: Markdo
     const item = /^(\s*)([-*]|\d+\.)\s+(?:\[([ xX])\]\s*)?(.*)$/.exec(line);
     if (item) {
       flush();
-      const depth = Math.floor(item[1].replace(/\t/g, "  ").length / 2);
+      // A tab (what Tab types) indents by 2em, as in Write; two spaces (the old step) by 1.4em.
+      const tabs = item[1].split("\t").length - 1;
+      const indent = tabs * 2 + Math.floor((item[1].length - tabs) / 2) * 1.4;
       const task = item[3] !== undefined;
       const done = task && item[3] !== " ";
       const index = i;
@@ -147,7 +149,7 @@ export function Markdown({ body, handlers: h }: { body: string; handlers: Markdo
         <div
           key={`l${i}`}
           className={`md-item${task ? " md-task" : ""}${done ? " done" : ""}`}
-          style={{ paddingLeft: `${depth * 1.4}em` }}
+          style={{ paddingLeft: `${indent}em` }}
         >
           {task ? (
             <input type="checkbox" checked={done} onChange={() => h.toggleTask(index)} aria-label="Done" />

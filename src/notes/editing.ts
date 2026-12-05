@@ -67,10 +67,19 @@ export function toggleTaskAtCursor(value: string, cursor: number): Edit {
   return { value: next, start: cursor + shift, end: cursor + shift };
 }
 
-/** Tab and Shift+Tab: indent or outdent every line the selection touches by two spaces. */
+/** What one Tab puts in front of a line. A real tab, drawn wide (see .page-text tab-size). */
+export const INDENT = "\t";
+
+/**
+ * Tab and Shift+Tab: indent or outdent every line the selection touches.
+ * Indenting adds a tab; outdenting takes away a tab, or up to two spaces
+ * (the old indent step).
+ */
 export function indentLines(value: string, start: number, end: number, outdent: boolean): Edit {
   const from = value.lastIndexOf("\n", start - 1) + 1;
-  const to = lineBounds(value, end).end;
+  // A selection that ends right after a line break doesn't take in the next line.
+  const last = end > start && value[end - 1] === "\n" ? end - 1 : end;
+  const to = lineBounds(value, last).end;
   const lines = value.slice(from, to).split("\n");
   let firstShift = 0;
   let total = 0;
@@ -78,12 +87,12 @@ export function indentLines(value: string, start: number, end: number, outdent: 
     let shift: number;
     let out: string;
     if (outdent) {
-      const remove = line.startsWith("  ") ? 2 : line.startsWith(" ") || line.startsWith("\t") ? 1 : 0;
+      const remove = line.startsWith("\t") ? 1 : line.startsWith("  ") ? 2 : line.startsWith(" ") ? 1 : 0;
       out = line.slice(remove);
       shift = -remove;
     } else {
-      out = `  ${line}`;
-      shift = 2;
+      out = INDENT + line;
+      shift = INDENT.length;
     }
     if (i === 0) firstShift = shift;
     total += shift;
@@ -91,6 +100,73 @@ export function indentLines(value: string, start: number, end: number, outdent: 
   });
   const next = value.slice(0, from) + changed.join("\n") + value.slice(to);
   return { value: next, start: Math.max(from, start + firstShift), end: Math.max(from, end + total) };
+}
+
+/** A page's text and selection, as kept for undo. */
+export interface Snapshot {
+  value: string;
+  start: number;
+  end: number;
+}
+
+const TYPING_PAUSE_MS = 1000;
+const HISTORY_LIMIT = 300;
+
+/**
+ * Undo and redo for the page text. The textarea's own undo can't be used: the
+ * editor changes the text itself (Tab, lists, checkboxes, dates), and the
+ * browser drops or garbles its history when that happens.
+ * Typing is grouped into one step until a pause, a new line or a cursor jump.
+ */
+export class History {
+  private past: Snapshot[] = [];
+  private future: Snapshot[] = [];
+  /** Where the last typed character left the cursor, while a typing step is open. */
+  private typingAt: number | null = null;
+  private typedAt = 0;
+
+  /** Call before a change, with the text as it was. `typing` lets the change join the open typing step. */
+  record(before: Snapshot, typing = false, now = Date.now()): void {
+    const joins =
+      typing &&
+      this.typingAt !== null &&
+      before.start === before.end &&
+      before.start === this.typingAt &&
+      now - this.typedAt < TYPING_PAUSE_MS;
+    if (!joins) {
+      this.past.push(before);
+      if (this.past.length > HISTORY_LIMIT) this.past.shift();
+    }
+    this.future = [];
+    this.typingAt = null;
+    this.typedAt = now;
+  }
+
+  /** After a typed change: where the cursor ended up, so the next character can join the same step. */
+  typed(cursor: number): void {
+    this.typingAt = cursor;
+  }
+
+  /** Ends the open typing step, e.g. after a new line or a click elsewhere. */
+  cut(): void {
+    this.typingAt = null;
+  }
+
+  undo(current: Snapshot): Snapshot | null {
+    const prev = this.past.pop();
+    if (!prev) return null;
+    this.future.push(current);
+    this.typingAt = null;
+    return prev;
+  }
+
+  redo(current: Snapshot): Snapshot | null {
+    const next = this.future.pop();
+    if (!next) return null;
+    this.past.push(current);
+    this.typingAt = null;
+    return next;
+  }
 }
 
 /** Puts `text` in place of the selection, as typing it would. */
