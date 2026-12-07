@@ -1,5 +1,6 @@
 mod fixups;
 mod lan;
+mod spell;
 
 use tauri_plugin_sql::{Migration, MigrationKind};
 
@@ -89,6 +90,7 @@ fn migrations() -> Vec<Migration> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    spell::preload();
     let builder = tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_notification::init())
@@ -101,6 +103,7 @@ pub fn run() {
             lan::lan_browse,
             lan::lan_addresses,
             lan::lan_device_name,
+            spell::spell_check,
         ]);
     // Self-update is desktop only; phones install the newer APK instead.
     #[cfg(desktop)]
