@@ -83,7 +83,16 @@ function inline(text: string, h: MarkdownHandlers, key = "i"): ReactNode[] {
 }
 
 /** Renders a page's markdown: headings, lists, checklists, quotes, code, links and dates. */
-export function Markdown({ body, handlers: h }: { body: string; handlers: MarkdownHandlers }) {
+export function Markdown({
+  body,
+  handlers: h,
+  noTitle = false,
+}: {
+  body: string;
+  handlers: MarkdownHandlers;
+  /** The title is shown elsewhere, so the first line is ordinary text. */
+  noTitle?: boolean;
+}) {
   const lines = body.split("\n");
   const blocks: ReactNode[] = [];
   let paragraph: { text: string; line: number }[] = [];
@@ -101,7 +110,7 @@ export function Markdown({ body, handlers: h }: { body: string; handlers: Markdo
 
   // The first line is the page's title, unless it is already a heading, list or code.
   const titleAt = lines.findIndex((l) => l.trim());
-  if (titleAt >= 0 && !/^\s*(#|[-*>]\s|\d+\.\s|```)/.test(lines[titleAt])) {
+  if (!noTitle && titleAt >= 0 && !/^\s*(#|[-*>]\s|\d+\.\s|```)/.test(lines[titleAt])) {
     blocks.push(
       <h1 key="title" className="md-title">
         {inline(lines[titleAt], h, "t")}

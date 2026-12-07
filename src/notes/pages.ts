@@ -59,6 +59,44 @@ export function pageTitle(page: Pick<Note, "body">): string {
   return title || "Untitled";
 }
 
+/**
+ * A page's first line, which the editor shows as its title field, and the
+ * text under it. The blank line after the title belongs to neither, so
+ * joinTitle(splitTitle(body)) gives back the same page.
+ */
+export function splitTitle(body: string): { title: string; text: string } {
+  const nl = body.indexOf("\n");
+  if (nl < 0) return { title: body, text: "" };
+  const text = body.slice(nl + 1);
+  return { title: body.slice(0, nl), text: text.startsWith("\n") ? text.slice(1) : text };
+}
+
+export function joinTitle(title: string, text: string): string {
+  return text ? `${title}\n\n${text}` : title;
+}
+
+/** Chapters have no colour of their own, so each gets a steady one from its id. */
+const CHAPTER_COLORS = ["#ff5a1f", "#ffcf00", "#3fa9f5", "#58c26a", "#e05cb5", "#9b7bff", "#26c6b0", "#d9a066"];
+
+export function chapterColor(id: string): string {
+  let h = 0;
+  for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) >>> 0;
+  return CHAPTER_COLORS[h % CHAPTER_COLORS.length];
+}
+
+export type PageSort = "manual" | "title" | "edited" | "created";
+
+/** Pages in the order the page list shows them; "manual" keeps the dragged order. */
+export function sortPages(pages: Note[], sort: PageSort): Note[] {
+  if (sort === "manual") return pages;
+  const out = [...pages];
+  if (sort === "title")
+    out.sort((a, b) => pageTitle(a).localeCompare(pageTitle(b), undefined, { sensitivity: "base", numeric: true }));
+  else if (sort === "edited") out.sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : a.updatedAt > b.updatedAt ? -1 : 0));
+  else out.sort((a, b) => (a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : 0));
+  return out;
+}
+
 /** The text after the title, flattened to one line, for previews. */
 export function pageExcerpt(page: Pick<Note, "body">, length = 90): string {
   const lines = page.body.split("\n");
