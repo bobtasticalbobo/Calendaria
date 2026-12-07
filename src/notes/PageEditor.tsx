@@ -6,7 +6,7 @@ import type { Tag } from "../db/tags";
 import { Temporal } from "../time/temporal";
 import { formatDate, formatTime, formatWeekday } from "../ui/dates";
 import { DateInput, DatePickButton, DateTimeInput, TimeInput } from "../ui/fields";
-import { BellIcon, CalendarIcon, CheckboxIcon, CloseIcon, PinIcon } from "../ui/icons";
+import { BellIcon, CalendarIcon, CheckboxIcon, CloseIcon, InfoIcon, PinIcon } from "../ui/icons";
 import { ContextMenu, type MenuItem } from "../ui/ContextMenu";
 import { Popover, TagLabels, TagPicker } from "../ui/TagPicker";
 import {
@@ -23,7 +23,7 @@ import {
 } from "./editing";
 import { Markdown } from "./Markdown";
 import { type DateMention, expandShortcutBeforeCursor, findDateMentions, writeDate } from "./mentions";
-import { backlinks, findByTitle, pageTitle, taskCounts, wordCount } from "./pages";
+import { backlinks, findByTitle, joinTitle, pageTitle, splitTitle, taskCounts, wordCount } from "./pages";
 
 export type EditorMode = "edit" | "read";
 
@@ -59,10 +59,27 @@ function stamp(iso: string, zone: string): string {
   return `${formatDate(at.toPlainDate())} ${formatTime(at)}`;
 }
 
-/** A page open for writing or reading, with its dates, reminders and links beside it. */
+function showDetails(): boolean {
+  try {
+    const stored = localStorage.getItem("notes.details");
+    return stored === null ? window.innerWidth >= 1600 : stored === "true";
+  } catch {
+    return true;
+  }
+}
+
+/**
+ * A page open for writing or reading: its title as a field of its own, the
+ * date it was made, then the text. Dates, reminders and links can show beside it.
+ */
 export function PageEditor(props: Props) {
   const { page, pages, reminders, tags, zone, mode, onChange } = props;
-  const [body, setBody] = useState(page.body);
+  // The page's first line is its title, edited in its own field: a textarea
+  // can't show one line bigger without the caret drifting from the text.
+  // `body` is everything under the title, as the textarea holds it.
+  const [title, setTitle] = useState(() => splitTitle(page.body).title);
+  const [body, setBody] = useState(() => splitTitle(page.body).text);
+  const [details, setDetails] = useState(showDetails);
   const [cursor, setCursor] = useState<number | null>(null);
   const [picking, setPicking] = useState<{ x: number; y: number } | null>(null);
   const [datePop, setDatePop] = useState<{ x: number; y: number; mention: DateMention } | null>(null);
@@ -70,23 +87,30 @@ export function PageEditor(props: Props) {
   const [menu, setMenu] = useState<{ x: number; y: number; selected: boolean; unbox: boolean } | null>(null);
   const closeMenu = useCallback(() => setMenu(null), []);
   const area = useRef<HTMLTextAreaElement>(null);
+  const titleField = useRef<HTMLInputElement>(null);
   const pending = useRef<number | undefined>(undefined);
   const selection = useRef<{ start: number; end: number } | null>(null);
-  const latest = useRef({ body, onChange });
-  latest.current = { body, onChange };
+  const latest = useRef({ body, title, onChange });
+  latest.current = { body, title, onChange };
+  const full = joinTitle(title, body);
 
   const flush = () => {
     if (pending.current === undefined) return;
     clearTimeout(pending.current);
     pending.current = undefined;
-    latest.current.onChange({ body: latest.current.body });
+    latest.current.onChange({ body: joinTitle(latest.current.title, latest.current.body) });
   };
 
   useEffect(() => flush, []);
 
   // Take changes that arrive from another device, unless this page is being typed in.
   useEffect(() => {
-    if (pending.current === undefined && document.activeElement !== area.current) setBody(page.body);
+    const typing = document.activeElement === area.current || document.activeElement === titleField.current;
+    if (pending.current === undefined && !typing && page.body !== joinTitle(latest.current.title, latest.current.body)) {
+      const parts = splitTitle(page.body);
+      setTitle(parts.title);
+      setBody(parts.text);
+    }
   }, [page.body]);
 
   useEffect(() => {
@@ -96,10 +120,27 @@ export function PageEditor(props: Props) {
     }
   });
 
-  const write = (next: string) => {
-    setBody(next);
+  const save = () => {
     clearTimeout(pending.current);
     pending.current = window.setTimeout(flush, SAVE_DELAY_MS);
+  };
+
+  const write = (next: string) => {
+    setBody(next);
+    save();
+  };
+
+  const writeTitle = (next: string) => {
+    setTitle(next.replace(/[\r\n]+/g, " "));
+    save();
+  };
+
+  /** From the end of the title into the text, as if they were one field. */
+  const intoText = () => {
+    const el = area.current;
+    if (!el) return;
+    el.focus();
+    el.setSelectionRange(0, 0);
   };
 
   const history = useRef(new History());
@@ -163,8 +204,8 @@ export function PageEditor(props: Props) {
   }, [mentions]);
 
   const atCursor = cursor === null ? undefined : mentions.find((m) => cursor >= m.start && cursor <= m.end);
-  const linked = useMemo(() => backlinks(pages, { ...page, body }), [pages, page, body]);
-  const tasks = taskCounts(body);
+  const linked = useMemo(() => backlinks(pages, { ...page, body: full }), [pages, page, full]);
+  const tasks = taskCounts(full);
   const pageTags = page.tags.flatMap((id) => tags.find((t) => t.id === id) ?? []);
   const today = Temporal.Now.plainDateISO(zone);
 
@@ -176,6 +217,14 @@ export function PageEditor(props: Props) {
     if (mod && !e.altKey && (key === "z" || key === "y")) {
       e.preventDefault();
       undo(key === "y" || e.shiftKey);
+      return;
+    }
+    // Up or Backspace at the very start goes back to the title.
+    if (start === 0 && end === 0 && (e.key === "ArrowUp" || e.key === "Backspace")) {
+      e.preventDefault();
+      const t = titleField.current;
+      t?.focus();
+      t?.setSelectionRange(t.value.length, t.value.length);
       return;
     }
     let edit: Edit | null = null;
@@ -255,7 +304,6 @@ export function PageEditor(props: Props) {
   }, [mode]);
 
   const checks = useMemo(() => checkLines(body), [body]);
-  const titleLine = useMemo(() => titleLineOf(body), [body]);
 
   /**
    * Our own right-click menu on the page text, so it can offer Checkbox. Shift
@@ -323,6 +371,51 @@ export function PageEditor(props: Props) {
     reminded: (date: Temporal.PlainDate) => !!reminderOn(date),
   };
 
+  const created = Temporal.Instant.from(page.createdAt).toZonedDateTimeISO(zone);
+  const head = (
+    <div className="page-head">
+      {mode === "edit" ? (
+        <input
+          ref={titleField}
+          className="page-title"
+          aria-label="Title"
+          placeholder="Title"
+          autoFocus={!page.body.trim()}
+          value={title}
+          onChange={(e) => writeTitle(e.target.value)}
+          onBlur={flush}
+          onKeyDown={(e) => {
+            if (e.nativeEvent.isComposing) return;
+            const at = e.currentTarget.selectionStart ?? 0;
+            if (e.key === "Enter" || e.key === "ArrowDown" || (e.key === "ArrowRight" && at === title.length)) {
+              e.preventDefault();
+              intoText();
+            }
+          }}
+        />
+      ) : (
+        <h1 className="page-title">{title.trim() || pageTitle({ body: full })}</h1>
+      )}
+      <div className="page-stamp" title="Made on">
+        <span>
+          {formatWeekday(created.toPlainDate(), "long")} {formatDate(created.toPlainDate())}
+        </span>
+        <span>{formatTime(created)}</span>
+      </div>
+    </div>
+  );
+
+  const toggleDetails = () => {
+    setDetails((d) => {
+      try {
+        localStorage.setItem("notes.details", String(!d));
+      } catch {
+        // Only a convenience.
+      }
+      return !d;
+    });
+  };
+
   return (
     <div className="page">
       <div className="page-main">
@@ -383,6 +476,17 @@ export function PageEditor(props: Props) {
           >
             Tags
           </button>
+          <button
+            type="button"
+            className={details ? "quiet on" : "quiet"}
+            title={details ? "Hide dates, reminders and links" : "Show dates, reminders and links"}
+            aria-label="Details"
+            aria-pressed={details}
+            onClick={toggleDetails}
+          >
+            <InfoIcon />
+            {reminders.length > 0 && <span className="details-count">{reminders.length}</span>}
+          </button>
           <div className="segmented small">
             <button type="button" className={mode === "edit" ? "active" : ""} onClick={() => props.onMode("edit")}>
               Write
@@ -417,6 +521,7 @@ export function PageEditor(props: Props) {
 
         {mode === "edit" ? (
           <div className="page-write">
+            {head}
             <div className="page-write-inner">
               {/* The text is drawn here, under a see-through textarea, so checklist
                   items can show a real box in place of their "- [ ]". */}
@@ -425,11 +530,7 @@ export function PageEditor(props: Props) {
                   <Fragment key={i}>
                     {i > 0 && "\n"}
                     {typeof l === "string" ? (
-                      i === titleLine ? (
-                        <span className="mirror-title">{l}</span>
-                      ) : (
-                        l
-                      )
+                      l
                     ) : (
                       <>
                         {l.lead}
@@ -454,11 +555,8 @@ export function PageEditor(props: Props) {
               <textarea
                 ref={area}
                 className="page-text page-input"
-                autoFocus={!body}
                 value={body}
-                placeholder={
-                  "Title\n\nWrite here. Type a date like 24/10/2026, or @tomorrow, @fri, @+3, and you can get a reminder that day."
-                }
+                placeholder="Write here. Type a date like 24/10/2026, or @tomorrow, @fri, @+3, and you can get a reminder that day."
                 onChange={onInput}
                 onKeyDown={onKeyDown}
                 onSelect={(e) => {
@@ -473,7 +571,10 @@ export function PageEditor(props: Props) {
           </div>
         ) : (
           <div className="page-read" onDoubleClick={() => props.onMode("edit")}>
-            {body.trim() ? <Markdown body={body} handlers={handlers} /> : <p className="muted">Empty page</p>}
+            {head}
+            <div className="page-read-inner">
+              {body.trim() ? <Markdown body={body} handlers={handlers} noTitle /> : <p className="muted">Empty page</p>}
+            </div>
           </div>
         )}
         <footer className="page-foot">
@@ -506,7 +607,7 @@ export function PageEditor(props: Props) {
         </footer>
       </div>
 
-      <aside className="page-side">
+      {details && <aside className="page-side">
         <section>
           <h3>Dates in this page</h3>
           {uniqueDates.length === 0 && <p className="muted">Dates you write, like {writeDate(today)}, show up here.</p>}
@@ -577,7 +678,7 @@ export function PageEditor(props: Props) {
 
         <section className="side-info">
           <p>
-            {wordCount(body)} words{tasks && ` · ${tasks.done}/${tasks.total} done`}
+            {wordCount(full)} words{tasks && ` · ${tasks.done}/${tasks.total} done`}
           </p>
           <p>Edited {stamp(page.updatedAt, zone)}</p>
           <p>Created {stamp(page.createdAt, zone)}</p>
@@ -585,7 +686,7 @@ export function PageEditor(props: Props) {
             Move to trash
           </button>
         </section>
-      </aside>
+      </aside>}
 
       {picking && (
         <Popover x={picking.x} y={picking.y} onClose={() => setPicking(null)}>
@@ -619,17 +720,6 @@ export function PageEditor(props: Props) {
       )}
     </div>
   );
-}
-
-/**
- * The line Read shows as the title (see Markdown): the first line with text,
- * unless it is a heading, list or code. Writing marks it without changing its
- * size, since the textarea above can't size one line differently.
- */
-function titleLineOf(body: string): number {
-  const lines = body.split("\n");
-  const at = lines.findIndex((l) => l.trim());
-  return at >= 0 && !/^\s*(#|[-*>]\s|\d+\.\s|```)/.test(lines[at]) ? at : -1;
 }
 
 function wrap(value: string, start: number, end: number, mark: string): Edit {

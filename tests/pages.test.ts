@@ -12,6 +12,10 @@ import {
 import {
   backlinks,
   buildTree,
+  chapterColor,
+  joinTitle,
+  sortPages,
+  splitTitle,
   findByTitle,
   pageTitle,
   pagesForDay,
@@ -288,5 +292,37 @@ describe("checkboxes in the text", () => {
     expect(lines[1]).toEqual({ line: 1, lead: "", marker: "- [x] ", done: true, rest: "done" });
     expect(lines[2]).toEqual({ line: 2, lead: "  ", marker: "* [ ] ", done: false, rest: "todo" });
     expect(lines[4]).toBe("- [ ] code");
+  });
+});
+
+describe("title field", () => {
+  it("splits the first line off as the title and gives the same page back", () => {
+    for (const body of ["", "Title", "Title\n\nText", "Title\nText", "\n\nText", "T\n\n\nText\n", "T\n\n"]) {
+      const { title, text } = splitTitle(body);
+      expect(title.includes("\n")).toBe(false);
+      const again = joinTitle(title, text);
+      expect(splitTitle(again)).toEqual({ title, text });
+    }
+    expect(splitTitle("Eksam\n\nfirst line\nsecond")).toEqual({ title: "Eksam", text: "first line\nsecond" });
+    expect(joinTitle("Eksam", "")).toBe("Eksam");
+    expect(joinTitle("Eksam", "x")).toBe("Eksam\n\nx");
+    expect(splitTitle("Title\n\n")).toEqual({ title: "Title", text: "" });
+  });
+
+  it("gives each chapter a steady colour", () => {
+    expect(chapterColor("abc")).toBe(chapterColor("abc"));
+    expect(chapterColor("abc")).toMatch(/^#[0-9a-f]{6}$/);
+  });
+
+  it("orders pages by title, last edit or creation", () => {
+    const mk = (body: string, createdAt: string, updatedAt: string) => ({ body, createdAt, updatedAt }) as Note;
+    const a = mk("b page", "2026-01-01T00:00:00Z", "2026-03-01T00:00:00Z");
+    const b = mk("A page", "2026-02-01T00:00:00Z", "2026-02-01T00:00:00Z");
+    const c = mk("page 10", "2026-01-15T00:00:00Z", "2026-01-15T00:00:00Z");
+    const d = mk("page 9", "2026-01-10T00:00:00Z", "2026-01-10T00:00:00Z");
+    expect(sortPages([a, b, c, d], "manual")).toEqual([a, b, c, d]);
+    expect(sortPages([a, b, c, d], "title")).toEqual([b, a, d, c]);
+    expect(sortPages([a, b, c, d], "edited")).toEqual([a, b, c, d]);
+    expect(sortPages([a, b, c, d], "created")).toEqual([b, c, d, a]);
   });
 });

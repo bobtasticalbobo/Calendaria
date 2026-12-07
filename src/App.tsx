@@ -33,7 +33,7 @@ import "./App.css";
 const NARROW = window.matchMedia("(max-width: 720px)");
 
 /** Sidebar items that show something in the main area, so the drawer gets out of the way. */
-const CLOSES_DRAWER = ".new-event, .new-page, .tree-page, .search-hit, .tree-new, .settings-open";
+const CLOSES_DRAWER = ".new-event, .new-page, .chapter-row, .search-hit, .tree-new, .settings-open";
 
 interface Repos {
   db: SqlDriver;

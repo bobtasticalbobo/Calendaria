@@ -2911,3 +2911,329 @@ input[type="checkbox"] {
   font-size: 0.7rem;
   color: var(--muted);
 }
+
+/* Notes in three panes (0.9.11): notebooks and chapters on the left, the
+   picked chapter's pages in the middle, the open page on the right. */
+
+.notes-sidebar .tree {
+  margin: 0 -16px;
+  padding: 0 0 12px;
+}
+
+.notes-sidebar .tree-row {
+  gap: 8px;
+  min-height: 34px;
+  padding: 6px 14px;
+  border-radius: 0;
+}
+
+.notes-sidebar .notebook-row {
+  margin: 0;
+  min-height: 40px;
+  border-top: 1px solid var(--line);
+}
+
+.notes-sidebar .tree-notebook:first-child .notebook-row,
+.pinned-row + .tree-notebook .notebook-row {
+  border-top: none;
+}
+
+.notes-sidebar .notebook-row svg {
+  color: var(--text);
+}
+
+.tree-notebook.open .notebook-row {
+  background: var(--raised);
+}
+
+.notes-sidebar .chapter-row {
+  padding-left: 30px;
+  color: var(--muted);
+}
+
+.notes-sidebar .tree-row.active {
+  color: var(--text);
+  font-weight: 700;
+  background: var(--hover);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.chapter-tab {
+  flex: none;
+  width: 4px;
+  height: 15px;
+  border-radius: 2px;
+}
+
+.pinned-row svg {
+  color: var(--accent) !important;
+}
+
+.tree-foot {
+  margin-top: 14px;
+  padding: 10px 14px 0;
+  border-top: 1px solid var(--line);
+}
+
+.tree-foot .show-done {
+  margin-left: 0;
+}
+
+.notes-sidebar .tree-add {
+  margin-left: auto;
+}
+
+.notes-pages {
+  width: 250px;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: #171717;
+  border-right: 1px solid var(--line);
+}
+
+.pages-head {
+  padding: 16px 12px 6px;
+}
+
+.pages-head .notes-search {
+  width: 100%;
+  margin-bottom: 10px;
+}
+
+.pages-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.add-page {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text);
+}
+
+.add-page:hover {
+  color: var(--key-text);
+  background: var(--key);
+  border-color: var(--key);
+}
+
+.sort-pages {
+  display: inline-flex;
+  padding: 6px 8px;
+}
+
+.pages-name {
+  margin: 14px 2px 4px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-family: var(--mono);
+  font-size: 0.68rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.page-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0 8px 16px;
+}
+
+.page-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 6px 10px;
+  border-radius: var(--radius);
+  color: var(--text);
+  cursor: pointer;
+  user-select: none;
+}
+
+.page-row:hover {
+  background: var(--hover);
+}
+
+.page-row.active {
+  font-weight: 700;
+  color: #fff;
+  background: var(--hover);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.page-row svg {
+  flex: none;
+  color: var(--faint);
+}
+
+.page-row.done > .tree-title {
+  color: var(--faint);
+  text-decoration: line-through;
+}
+
+.search-hit.active {
+  background: var(--hover);
+}
+
+.pages-empty {
+  padding: 6px 10px;
+  font-size: 0.85rem;
+}
+
+/* The open page: big title, a thin rule, then the day and time it was made. */
+
+.page-head {
+  max-width: 820px;
+  margin: 0 auto;
+  padding: 26px 28px 4px;
+}
+
+.page-read .page-head {
+  padding: 14px 0 4px;
+}
+
+.page-title {
+  display: block;
+  width: 100%;
+  margin: 0;
+  padding: 0 0 8px;
+  border: none;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+  background: none;
+  font-family: var(--mono);
+  font-size: 2rem;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  line-height: 1.25;
+  color: #fff;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+input.page-title:focus {
+  outline: none;
+  border-bottom-color: var(--accent);
+}
+
+input.page-title::placeholder {
+  color: var(--faint);
+}
+
+.page-stamp {
+  display: flex;
+  gap: 2.5em;
+  padding-top: 8px;
+  font-family: var(--mono);
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+
+.page-write .page-text {
+  padding-top: 18px;
+}
+
+.page-read-inner {
+  padding-top: 12px;
+}
+
+.details-count {
+  font-family: var(--mono);
+  font-size: 0.68rem;
+}
+
+.phone-back {
+  display: none;
+}
+
+@media (max-width: 720px) {
+  /* Drill-down: the drawer holds the notebooks, then the page list and the page take turns. */
+  .phone-hidden {
+    display: none !important;
+  }
+
+  .notes-pages {
+    flex: 1;
+    width: auto;
+    border-right: none;
+  }
+
+  .notes-pages .page-list {
+    padding-bottom: 88px;
+  }
+
+  .page-row,
+  .notes-sidebar .tree-row {
+    min-height: 44px;
+  }
+
+  .phone-back {
+    display: block;
+    padding: 8px 8px 0;
+  }
+
+  .phone-back button {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 40px;
+    font-family: var(--mono);
+    font-size: 0.75rem;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+
+  .back-arrow {
+    display: inline-flex;
+    transform: scaleX(-1);
+  }
+
+  .page-head {
+    padding: 14px 28px 2px;
+  }
+
+  /* The whole drawer scrolls, so Trash and Statistics stay reachable under a long tree. */
+  .notes-sidebar .tree {
+    flex: none;
+    overflow: visible;
+  }
+
+  .page-title {
+    font-size: 1.5rem;
+  }
+}
+
+/* The title sits above the text in the same scroller; the text fills the rest. */
+.page-write {
+  display: flex;
+  flex-direction: column;
+}
+
+.page-write > .page-head {
+  width: 100%;
+  flex: none;
+}
+
+.page-write-inner {
+  width: 100%;
+  min-height: 0;
+  flex: 1 0 auto;
+}

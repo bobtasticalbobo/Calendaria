@@ -57,3 +57,26 @@ export const CheckboxIcon = () => (
     <path d="M5.3 8.2l1.9 1.9 3.6-4" />
   </svg>
 );
+
+export const InfoIcon = () => (
+  <svg {...base}>
+    <circle cx="8" cy="8" r="5.5" />
+    <path d="M8 7.2V11M8 5v.2" />
+  </svg>
+);
+
+/** A notebook: a cover with a spine band and a label, filled with the notebook's colour. */
+export const NotebookIcon = ({ color }: { color: string }) => (
+  <svg width={14} height={16} viewBox="0 0 14 16" aria-hidden>
+    <rect x="1" y="0.5" width="12" height="15" rx="2" fill={color} />
+    <rect x="1" y="0.5" width="2.6" height="15" fill="rgb(0 0 0 / 0.28)" />
+    <rect x="5.5" y="3.5" width="5.5" height="2" rx="0.6" fill="rgb(0 0 0 / 0.45)" />
+  </svg>
+);
+
+/** Lines getting shorter, with an arrow: change the order. */
+export const SortIcon = () => (
+  <svg {...base}>
+    <path d="M4 2.5v11M1.8 11.2 4 13.5l2.2-2.3M8.5 4h6M8.5 7.5h4.5M8.5 11h3" />
+  </svg>
+);
