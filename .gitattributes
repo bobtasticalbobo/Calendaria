@@ -2,3 +2,5 @@
 # Migrations must be byte-identical on every build: the database stores a
 # checksum of each one and refuses to start if an applied migration changes.
 *.sql text eol=lf
+# Hunspell dictionaries are bundled into the app byte for byte.
+src-tauri/dictionaries/* -text

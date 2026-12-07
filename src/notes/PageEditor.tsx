@@ -240,13 +240,28 @@ export function PageEditor(props: Props) {
     apply(toggleCheckboxes(body, el.selectionStart, el.selectionEnd));
   }
 
+  const applyRef = useRef(apply);
+  applyRef.current = apply;
+  useEffect(() => {
+    const el = area.current;
+    if (!el) return;
+    const onSpell = (e: Event) => {
+      const { start, end, text } = (e as CustomEvent<{ start: number; end: number; text: string }>).detail;
+      e.preventDefault();
+      applyRef.current(insertText(el.value, start, end, text));
+    };
+    el.addEventListener("spellreplace", onSpell);
+    return () => el.removeEventListener("spellreplace", onSpell);
+  }, [mode]);
+
   const checks = useMemo(() => checkLines(body), [body]);
   const titleLine = useMemo(() => titleLineOf(body), [body]);
 
   /**
    * Our own right-click menu on the page text, so it can offer Checkbox. Shift
-   * right-click still opens the system one (for spelling suggestions), and a
-   * long press on a phone keeps its own selection bar.
+   * right-click still opens the system one, and a long press on a phone keeps
+   * its own selection bar. Spelling help shows when a word is selected
+   * (SpellPopup), so the replacement comes in here as one undo step.
    */
   function onTextMenu(e: React.MouseEvent<HTMLTextAreaElement>) {
     const pointer = (e.nativeEvent as PointerEvent).pointerType;
@@ -441,7 +456,6 @@ export function PageEditor(props: Props) {
                 className="page-text page-input"
                 autoFocus={!body}
                 value={body}
-                spellCheck
                 placeholder={
                   "Title\n\nWrite here. Type a date like 24/10/2026, or @tomorrow, @fri, @+3, and you can get a reminder that day."
                 }

@@ -2861,3 +2861,53 @@ input[type="checkbox"] {
   min-height: 44px;
   padding: 0 28px;
 }
+
+/* Spelling suggestions for a selected word: a row of pill keys under it. */
+.spell-pop {
+  position: fixed;
+  z-index: 40;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  max-width: min(420px, calc(100vw - 12px));
+  padding: 4px;
+  background: var(--raised);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.4);
+}
+
+.spell-label {
+  padding: 0 6px 0 8px;
+  font-family: var(--mono);
+  font-size: 0.62rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+
+.spell-pop button {
+  padding: 4px 10px;
+  border-radius: 999px;
+  color: var(--key-text);
+  background: var(--key);
+  box-shadow: 0 1px 0 #000;
+}
+
+.spell-pop button:hover {
+  background: #fff;
+}
+
+.spell-pop button:first-of-type {
+  color: var(--on-accent);
+  background: var(--accent);
+}
+
+.spell-none {
+  padding: 0 8px 0 2px;
+  font-family: var(--mono);
+  font-size: 0.7rem;
+  color: var(--muted);
+}

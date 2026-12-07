@@ -1,6 +1,6 @@
 [package]
 name = "calendaria"
-version = "0.9.9"
+version = "0.9.10"
 description = "Calendaria: a local-first calendar and notes app"
 authors = ["Bobo"]
 edition = "2024"
@@ -31,6 +31,8 @@ tiny_http = "0.12"
 ureq = { version = "3", default-features = false }
 mdns-sd = "0.21"
 if-addrs = "0.15"
+# Spelling suggestions for a selected word (Hunspell dictionaries, pure Rust).
+spellbook = "0.4"
 
 # Self-update only exists on desktop; the phone app is updated by installing
 # the newer APK from the GitHub release.
