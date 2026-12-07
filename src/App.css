@@ -393,6 +393,8 @@ button:hover {
 }
 
 .timegrid-dayname {
+  min-width: 0;
+  overflow: hidden;
   display: flex;
   gap: 6px;
   align-items: center;
@@ -417,6 +419,7 @@ button:hover {
 }
 
 .timegrid-allday {
+  min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 1px;
@@ -427,6 +430,8 @@ button:hover {
 .timegrid-body {
   flex: 1;
   overflow-y: auto;
+  /* Same reserved scrollbar space as the header, so their columns always match. */
+  scrollbar-gutter: stable;
 }
 
 .timegrid-hours {
@@ -448,6 +453,7 @@ button:hover {
 }
 
 .timegrid-day {
+  min-width: 0;
   position: relative;
   border-left: 1px solid var(--line);
 }
@@ -480,6 +486,8 @@ button:hover {
 
 .timegrid-event strong {
   font-weight: 500;
+  max-width: 100%;
+  overflow-wrap: anywhere;
 }
 
 .timegrid-event span {

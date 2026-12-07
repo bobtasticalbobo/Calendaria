@@ -56,7 +56,9 @@ export function TimeGridView({ days, items, zone, colorOf, onSelect, onCreate, n
   /** Where a note being dragged over the board would land. */
   const [landing, setLanding] = useState<{ day: string; minute: number; stuck: boolean } | null>(null);
 
-  const columns = { gridTemplateColumns: `56px repeat(${days.length}, 1fr)` };
+  // minmax(0, 1fr), not plain 1fr: a plain 1fr column can't shrink below its content, so a long
+  // all-day title would widen its day and pull the header out of line with the hours below.
+  const columns = { gridTemplateColumns: `56px repeat(${days.length}, minmax(0, 1fr))` };
   const perDay = days.map((day) => {
     const { allDay, timed } = itemsOnDay(items, day, zone);
     return { day, allDay, segments: layoutDay(timed, day, zone) };
