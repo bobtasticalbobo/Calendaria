@@ -38,6 +38,9 @@ const ROLL_BOTTOM = 34;
 const PERSPECTIVE = 700;
 /** Room above the front card for the tabs behind, and below for the passed edges. */
 export const ROOM_TOP = 100;
+/** Wheel travel that turns the drum one card, and the smallest event counted as a whole notch. */
+const NOTCH = 100;
+const NOTCH_MIN = 50;
 export const ROOM_BOTTOM = 40;
 /** Minor ticks between two cards' colour marks on the drum's rims. */
 const TICKS = 6;
@@ -124,6 +127,8 @@ export function Rolodex({ cards, frontId, onFront, face, tabProps }: Props) {
 
   const box = useRef<HTMLDivElement>(null);
   const els = useRef<(HTMLDivElement | null)[]>([]);
+  const stack = useRef<HTMLDivElement>(null);
+  const labels = useRef<(HTMLSpanElement | null)[]>([]);
   const count = useRef<HTMLElement>(null);
   const rim = useRef<HTMLDivElement>(null);
   const [sound, setSound] = useState(soundOn);
@@ -158,6 +163,57 @@ export function Rolodex({ cards, frontId, onFront, face, tabProps }: Props) {
     if (m.current.moving === on) return;
     m.current.moving = on;
     box.current?.classList.toggle("moving", on);
+  };
+
+  /**
+   * Text on a card tilted back on the drum is drawn through a 3D transform,
+   * which blurs it. At rest, each tab's name is drawn again as plain flat
+   * text over the tab, sized and placed to match, so every name is sharp.
+   * While the drum turns the tilted text shows (nobody can read it moving anyway).
+   */
+  const placeLabels = () => {
+    const origin = stack.current?.getBoundingClientRect();
+    if (!origin) return;
+    els.current.forEach((el, i) => {
+      const label = labels.current[i];
+      if (!el || !label) return;
+      const tab = el.firstElementChild as HTMLElement | null;
+      const opacity = Number(el.style.opacity || 1);
+      if (!tab || opacity < 0.02 || dist(i, m.current.pos) < -0.01 || !tab.offsetWidth) {
+        if (label.style.display !== "none") label.style.display = "none";
+        el.classList.remove("flat");
+        return;
+      }
+      const r = tab.getBoundingClientRect();
+      const kx = r.width / tab.offsetWidth;
+      const ky = r.height / tab.offsetHeight;
+      // Leave out the hover lift's current offset; the label lifts by itself.
+      const t = getComputedStyle(tab).transform;
+      const lifted = t && t !== "none" ? new DOMMatrixReadOnly(t).m42 * ky : 0;
+      const st = label.style;
+      st.display = "block";
+      st.left = `${Math.round(r.left - origin.left)}px`;
+      st.top = `${Math.round(r.top - lifted - origin.top)}px`;
+      // A little slack on the right, so rounding never cuts a name that fits the tab.
+      st.width = `${Math.ceil(r.width) + 2}px`;
+      st.height = `${Math.round(r.height)}px`;
+      st.lineHeight = `${Math.round(r.height)}px`;
+      const cs = getComputedStyle(tab);
+      st.padding = `0 ${(Number.parseFloat(cs.paddingRight) * kx - 2).toFixed(2)}px 0 ${(Number.parseFloat(cs.paddingLeft) * kx).toFixed(2)}px`;
+      st.fontSize = `${(Number.parseFloat(cs.fontSize) * kx).toFixed(2)}px`;
+      st.zIndex = el.style.zIndex;
+      st.opacity = String(opacity);
+      label.classList.toggle("lift", el.classList.contains("lift"));
+      el.classList.add("flat");
+    });
+  };
+
+  const hideLabels = () => {
+    els.current.forEach((el, i) => {
+      el?.classList.remove("flat");
+      const label = labels.current[i];
+      if (label && label.style.display !== "none") label.style.display = "none";
+    });
   };
 
   const paint = useCallback(() => {
@@ -244,6 +300,8 @@ export function Rolodex({ cards, frontId, onFront, face, tabProps }: Props) {
       const lift = !s.moving && i === s.hover && ad > 0.5;
       if (el.classList.contains("lift") !== lift) el.classList.toggle("lift", lift);
     });
+    if (s.moving) hideLabels();
+    else placeLabels();
     // The rims turn with the drum, easing into each detent with the cards.
     if (rim.current) {
       const whole = Math.floor(p);
@@ -423,6 +481,8 @@ export function Rolodex({ cards, frontId, onFront, face, tabProps }: Props) {
   );
 
   // Scroll wheel: one notch, one card. A long chapter list scrolls instead when the pointer is over it.
+  // A mouse notch comes as one event of about 100px (more with display scaling, or in lines);
+  // touchpads and free-spinning wheels send many small ones, which add up to a card per 100px.
   useEffect(() => {
     const el = box.current;
     if (!el) return;
@@ -432,14 +492,20 @@ export function Rolodex({ cards, frontId, onFront, face, tabProps }: Props) {
       const list = (e.target as HTMLElement).closest<HTMLElement>(".rolo-chapters");
       if (list && list.scrollHeight > list.clientHeight + 1) return;
       e.preventDefault();
-      if (n < 2) return;
+      if (n < 2 || !e.deltaY) return;
       const now = performance.now();
-      if (now - lastAt > 250) acc = 0;
+      if (now - lastAt > 250 || Math.sign(acc) !== Math.sign(e.deltaY)) acc = 0;
       lastAt = now;
-      acc += e.deltaMode === 1 ? e.deltaY * 40 : e.deltaY;
-      while (Math.abs(acc) >= 50) {
+      const px = e.deltaMode === 1 ? e.deltaY * 40 : e.deltaMode === 2 ? e.deltaY * 800 : e.deltaY;
+      if (Math.abs(px) >= NOTCH_MIN) {
+        acc = 0;
+        settle(Math.round(m.current.target) + Math.sign(px));
+        return;
+      }
+      acc += px;
+      if (Math.abs(acc) >= NOTCH) {
         const dir = Math.sign(acc);
-        acc -= dir * 50;
+        acc = 0;
         settle(Math.round(m.current.target) + dir);
       }
     };
@@ -599,7 +665,7 @@ export function Rolodex({ cards, frontId, onFront, face, tabProps }: Props) {
         onScrollCapture={fitLists}
       >
         <div className="rolo-drum" />
-        <div className="rolo-stack">
+        <div ref={stack} className="rolo-stack">
           {cards.map((card, i) => (
             <div
               key={card.id}
@@ -623,6 +689,19 @@ export function Rolodex({ cards, frontId, onFront, face, tabProps }: Props) {
                 <div className="rolo-holes" />
               </div>
             </div>
+          ))}
+          {cards.map((card, i) => (
+            <span
+              key={card.id}
+              ref={(el) => {
+                labels.current[i] = el;
+              }}
+              className="rolo-flat"
+              aria-hidden="true"
+              style={{ display: "none" }}
+            >
+              {card.name}
+            </span>
           ))}
         </div>
         <div className="rolo-rims">
