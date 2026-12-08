@@ -18,7 +18,9 @@ import { ColorDots, Popover } from "../ui/TagPicker";
 import { formatDate, formatTime, formatWeekday } from "../ui/dates";
 import { DateInput } from "../ui/fields";
 import { BellIcon, ChevronIcon, NotebookIcon, PinIcon, PlusIcon, SortIcon } from "../ui/icons";
+import { click } from "../ui/clicks";
 import { type EditorMode, PageEditor } from "./PageEditor";
+import { Rolodex } from "./Rolodex";
 import { StatsView } from "./StatsView";
 import {
   type PageSort,
@@ -112,7 +114,9 @@ export function NotesView(props: Props) {
   const [selected, setSelected] = useState<string | null>(() => readStored("notes.open", null));
   const [view, setView] = useState<View>({ kind: "page" });
   const [query, setQuery] = useState("");
-  const [collapsed, setCollapsed] = useState<string[]>(() => readStored("notes.collapsed", []));
+  /** The notebook at the front of the rolodex. */
+  const [front, setFront] = useState<string | null>(() => readStored("notes.front", null));
+  const dragFlip = useRef(0);
   const [mode, setModeState] = useState<EditorMode>(() => readStored("notes.mode", "edit"));
   const [renaming, setRenaming] = useState<string | null>(null);
   const [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null);
@@ -173,7 +177,7 @@ export function NotesView(props: Props) {
   }, [props.focus]);
 
   useEffect(() => store("notes.open", selected), [selected]);
-  useEffect(() => store("notes.collapsed", collapsed), [collapsed]);
+  useEffect(() => store("notes.front", front), [front]);
   useEffect(() => store("notes.chapter", chapterSel), [chapterSel]);
 
   const setMode = (m: EditorMode) => {
@@ -203,6 +207,10 @@ export function NotesView(props: Props) {
 
   const allChapters = tree.flatMap((n) => n.chapters);
   const selChapter = allChapters.find((c) => c.chapter.id === chapterSel);
+  const frontNotebook =
+    tree.find((t) => t.notebook.id === front) ??
+    tree.find((t) => t.chapters.some((c) => c.chapter.id === chapterSel)) ??
+    tree[0];
   const listPages = sortPages(chapterSel === PINNED ? pinned : (selChapter?.pages ?? []), sort);
   const listName = query.trim() ? "Search" : chapterSel === PINNED ? "Pinned" : (selChapter?.chapter.name ?? "Pages");
 
@@ -216,7 +224,7 @@ export function NotesView(props: Props) {
       if (query.trim() || chapterSel === PINNED) return;
       setChapterSel(ch);
       const nb = chapters.find((c) => c.id === ch)?.notebookId;
-      if (nb) setCollapsed((c) => (c.includes(nb) ? c.filter((x) => x !== nb) : c));
+      if (nb) setFront(nb);
     } else if (chapterSel !== PINNED && !chapters.some((c) => c.id === chapterSel) && chapters[0]) {
       setChapterSel(chapters[0].id);
     }
@@ -228,6 +236,22 @@ export function NotesView(props: Props) {
     setSortState(next);
     store("notes.sort", next);
   };
+
+  // Each notebook remembers the chapter last picked in it, for when the rolodex flips back to it.
+  useEffect(() => {
+    const nb = chapters.find((c) => c.id === chapterSel)?.notebookId;
+    if (!nb) return;
+    store("notes.nbChapter", { ...readStored<Record<string, string>>("notes.nbChapter", {}), [nb]: chapterSel });
+  }, [chapterSel, chapters]);
+
+  /** The rolodex brought a notebook to the front: show its chapter's pages. */
+  function flipTo(notebookId: string) {
+    setFront(notebookId);
+    const chs = tree.find((t) => t.notebook.id === notebookId)?.chapters ?? [];
+    const last = readStored<Record<string, string>>("notes.nbChapter", {})[notebookId];
+    const ch = chs.find((c) => c.chapter.id === last) ?? chs[0];
+    if (ch && chapterSel !== PINNED) pickChapter(ch.chapter.id);
+  }
 
   /** Picks a chapter on the left and opens the page last open there, or its first. */
   function pickChapter(id: string) {
@@ -265,7 +289,7 @@ export function NotesView(props: Props) {
     setPhonePage(true);
     if (chapterSel !== PINNED) setChapterSel(chapterId);
     const nb = chapters.find((c) => c.id === chapterId)?.notebookId;
-    setCollapsed((c) => c.filter((id) => id !== chapterId && id !== nb));
+    if (nb) setFront(nb);
     onEdited();
   }
 
@@ -322,13 +346,14 @@ export function NotesView(props: Props) {
 
   async function newNotebook() {
     const { notebook } = await repos.notebooks.createNotebook("New notebook");
+    setFront(notebook.id);
     setRenaming(notebook.id);
     changed();
   }
 
   async function newChapter(notebookId: string) {
     const chapter = await repos.notebooks.createChapter(notebookId, "New chapter");
-    setCollapsed((c) => c.filter((id) => id !== notebookId));
+    setFront(notebookId);
     setRenaming(chapter.id);
     changed();
   }
@@ -465,7 +490,6 @@ export function NotesView(props: Props) {
 
   const doneClass = (item: TaskFields) => (item.doneAt ? " done" : "");
 
-  const toggle = (id: string) => setCollapsed((c) => (c.includes(id) ? c.filter((x) => x !== id) : [...c, id]));
 
   const pageRow = (p: Note) => {
     const reorder = sort === "manual" && !query.trim() && chapterSel !== PINNED && !!selChapter;
@@ -529,6 +553,95 @@ export function NotesView(props: Props) {
   const dayPages = view.kind === "day" ? pagesForDay(pages, reminders, view.day) : [];
   const chapterActive = (id: string) => chapterSel === id && !query.trim();
 
+  const notebookMenu = (e: React.MouseEvent, notebook: Notebook, chs: { chapter: Chapter; pages: Note[] }[]) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setMenu({
+      x: e.clientX,
+      y: e.clientY,
+      items: [
+        ...taskMenu("notebooks", notebook, e.clientX, e.clientY),
+        { label: "New chapter", onSelect: () => newChapter(notebook.id).catch(fail) },
+        { label: "Rename", onSelect: () => setRenaming(notebook.id) },
+        {
+          label: "Colour…",
+          onSelect: () => setRecolor({ id: notebook.id, x: e.clientX, y: e.clientY, color: notebook.color }),
+        },
+        ...(notebook.id === DEFAULT_NOTEBOOK_ID || notebook.id === CALENDAR_NOTEBOOK_ID
+          ? []
+          : [
+              {
+                label: "Delete notebook",
+                onSelect: () =>
+                  confirmDelete(
+                    `the notebook "${notebook.name}"`,
+                    chs.reduce((n, c) => n + c.pages.length, 0),
+                    () => repos.notebooks.removeNotebook(notebook.id),
+                  ),
+              },
+            ]),
+      ],
+    });
+  };
+
+  const chapterRow = (notebookId: string, chapter: Chapter, pageCount: number) => (
+    <div
+      key={chapter.id}
+      role="button"
+      tabIndex={0}
+      title={chapter.name}
+      className={"tree-row chapter-row" + (chapterActive(chapter.id) ? " active" : "") + doneClass(chapter)}
+      draggable
+      onDragStart={(e) => {
+        e.dataTransfer.setData(CHAPTER_DRAG, chapter.id);
+        e.dataTransfer.effectAllowed = "move";
+      }}
+      onClick={() => {
+        if (!chapterActive(chapter.id)) click("key");
+        pickChapter(chapter.id);
+      }}
+      onKeyDown={(e) => e.key === "Enter" && e.target === e.currentTarget && pickChapter(chapter.id)}
+      onDoubleClick={() => setRenaming(chapter.id)}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        setMenu({
+          x: e.clientX,
+          y: e.clientY,
+          items: [
+            ...taskMenu("chapters", chapter, e.clientX, e.clientY),
+            { label: "New page", onSelect: () => newPage(chapter.id).catch(fail) },
+            { label: "Rename", onSelect: () => setRenaming(chapter.id) },
+            ...(chapter.id === DEFAULT_CHAPTER_ID || chapter.id === CALENDAR_CHAPTER_ID
+              ? []
+              : [
+                  {
+                    label: "Delete chapter",
+                    onSelect: () =>
+                      confirmDelete(`the chapter "${chapter.name}"`, pageCount, () =>
+                        repos.notebooks.removeChapter(chapter.id),
+                      ),
+                  },
+                ]),
+          ],
+        });
+      }}
+      {...dropProps([PAGE_DRAG, CHAPTER_DRAG], (type, id) =>
+        type === PAGE_DRAG ? dropPage(id, chapter.id) : id !== chapter.id && dropChapter(id, notebookId, chapter.id),
+      )}
+    >
+      <span className="chapter-tab" style={{ background: chapterColor(chapter.id) }} />
+      {taskBox("chapters", chapter)}
+      {renaming === chapter.id ? (
+        nameInput(chapter.id, "chapter", chapter.name)
+      ) : (
+        <span className="tree-title">{chapter.name}</span>
+      )}
+      {dueBadge(chapter)}
+      <span className="tree-count">{pageCount || ""}</span>
+    </div>
+  );
+
   return (
     <>
       <aside className="sidebar notes-sidebar">
@@ -548,133 +661,65 @@ export function NotesView(props: Props) {
               <span className="tree-count">{pinned.length}</span>
             </div>
           )}
-          {tree.map(({ notebook, chapters: chs }) => {
-            const nbOpen = !collapsed.includes(notebook.id);
-            const holdsPick = chs.some((c) => chapterActive(c.chapter.id));
-            return (
-              <div key={notebook.id} className={nbOpen ? "tree-notebook open" : "tree-notebook"}>
-                <div
-                  className={"tree-row notebook-row" + (holdsPick && !nbOpen ? " active" : "") + doneClass(notebook)}
-                  title={notebook.name}
-                  onClick={() => toggle(notebook.id)}
-                  onDoubleClick={() => setRenaming(notebook.id)}
-                  onContextMenu={(e) => {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    setMenu({
-                      x: e.clientX,
-                      y: e.clientY,
-                      items: [
-                        ...taskMenu("notebooks", notebook, e.clientX, e.clientY),
-                        { label: "New chapter", onSelect: () => newChapter(notebook.id).catch(fail) },
-                        { label: "Rename", onSelect: () => setRenaming(notebook.id) },
-                        {
-                          label: "Colour…",
-                          onSelect: () =>
-                            setRecolor({ id: notebook.id, x: e.clientX, y: e.clientY, color: notebook.color }),
-                        },
-                        ...(notebook.id === DEFAULT_NOTEBOOK_ID || notebook.id === CALENDAR_NOTEBOOK_ID
-                          ? []
-                          : [
-                              {
-                                label: "Delete notebook",
-                                onSelect: () =>
-                                  confirmDelete(
-                                    `the notebook "${notebook.name}"`,
-                                    chs.reduce((n, c) => n + c.pages.length, 0),
-                                    () => repos.notebooks.removeNotebook(notebook.id),
-                                  ),
-                              },
-                            ]),
-                      ],
-                    });
-                  }}
-                  {...dropProps([CHAPTER_DRAG], (_, id) => dropChapter(id, notebook.id))}
-                >
-                  <ChevronIcon open={nbOpen} />
-                  <NotebookIcon color={notebook.color} />
-                  {taskBox("notebooks", notebook)}
-                  {renaming === notebook.id ? (
-                    nameInput(notebook.id, "notebook", notebook.name)
-                  ) : (
-                    <span className="tree-title">{notebook.name}</span>
-                  )}
-                  {dueBadge(notebook)}
-                  <button
-                    type="button"
-                    className="tree-add"
-                    title="New chapter"
-                    aria-label="New chapter"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      newChapter(notebook.id).catch(fail);
-                    }}
-                  >
-                    <PlusIcon />
-                  </button>
-                </div>
-                {nbOpen &&
-                  chs.map(({ chapter, pages: chPages }) => (
+          {tree.length > 0 && (
+            <Rolodex
+              cards={tree.map(({ notebook }) => ({ id: notebook.id, name: notebook.name, color: notebook.color }))}
+              frontId={frontNotebook?.notebook.id ?? null}
+              onFront={flipTo}
+              tabProps={(card) => {
+                const entry = tree.find((t) => t.notebook.id === card.id);
+                return {
+                  onContextMenu: (e) => entry && notebookMenu(e, entry.notebook, entry.chapters),
+                  ...dropProps([CHAPTER_DRAG], (_, id) => dropChapter(id, card.id)),
+                  // Hold a dragged page or chapter over a tab to flip to that notebook.
+                  onDragEnter: (e) => {
+                    if (![PAGE_DRAG, CHAPTER_DRAG].some((t) => e.dataTransfer.types.includes(t))) return;
+                    window.clearTimeout(dragFlip.current);
+                    dragFlip.current = window.setTimeout(() => setFront(card.id), 450);
+                  },
+                };
+              }}
+              face={(card) => {
+                const entry = tree.find((t) => t.notebook.id === card.id);
+                if (!entry) return null;
+                const { notebook, chapters: chs } = entry;
+                return (
+                  <>
                     <div
-                      key={chapter.id}
-                      role="button"
-                      tabIndex={0}
-                      title={chapter.name}
-                      className={
-                        "tree-row chapter-row" + (chapterActive(chapter.id) ? " active" : "") + doneClass(chapter)
-                      }
-                      draggable
-                      onDragStart={(e) => {
-                        e.dataTransfer.setData(CHAPTER_DRAG, chapter.id);
-                        e.dataTransfer.effectAllowed = "move";
-                      }}
-                      onClick={() => pickChapter(chapter.id)}
-                      onKeyDown={(e) => e.key === "Enter" && e.target === e.currentTarget && pickChapter(chapter.id)}
-                      onDoubleClick={() => setRenaming(chapter.id)}
-                      onContextMenu={(e) => {
-                        e.preventDefault();
-                        e.stopPropagation();
-                        setMenu({
-                          x: e.clientX,
-                          y: e.clientY,
-                          items: [
-                            ...taskMenu("chapters", chapter, e.clientX, e.clientY),
-                            { label: "New page", onSelect: () => newPage(chapter.id).catch(fail) },
-                            { label: "Rename", onSelect: () => setRenaming(chapter.id) },
-                            ...(chapter.id === DEFAULT_CHAPTER_ID || chapter.id === CALENDAR_CHAPTER_ID
-                              ? []
-                              : [
-                                  {
-                                    label: "Delete chapter",
-                                    onSelect: () =>
-                                      confirmDelete(`the chapter "${chapter.name}"`, chPages.length, () =>
-                                        repos.notebooks.removeChapter(chapter.id),
-                                      ),
-                                  },
-                                ]),
-                          ],
-                        });
-                      }}
-                      {...dropProps([PAGE_DRAG, CHAPTER_DRAG], (type, id) =>
-                        type === PAGE_DRAG
-                          ? dropPage(id, chapter.id)
-                          : id !== chapter.id && dropChapter(id, notebook.id, chapter.id),
-                      )}
+                      className={"rolo-head" + doneClass(notebook)}
+                      onDoubleClick={() => setRenaming(notebook.id)}
+                      onContextMenu={(e) => notebookMenu(e, notebook, chs)}
                     >
-                      <span className="chapter-tab" style={{ background: chapterColor(chapter.id) }} />
-                      {taskBox("chapters", chapter)}
-                      {renaming === chapter.id ? (
-                        nameInput(chapter.id, "chapter", chapter.name)
+                      <NotebookIcon color={notebook.color} />
+                      {taskBox("notebooks", notebook)}
+                      {renaming === notebook.id ? (
+                        nameInput(notebook.id, "notebook", notebook.name)
                       ) : (
-                        <span className="tree-title">{chapter.name}</span>
+                        <span className="tree-title">{notebook.name}</span>
                       )}
-                      {dueBadge(chapter)}
-                      <span className="tree-count">{chPages.length || ""}</span>
+                      {dueBadge(notebook)}
+                      <button
+                        type="button"
+                        className="tree-add"
+                        title="New chapter"
+                        aria-label="New chapter"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          newChapter(notebook.id).catch(fail);
+                        }}
+                      >
+                        <PlusIcon />
+                      </button>
                     </div>
-                  ))}
-              </div>
-            );
-          })}
+                    <div className="rolo-chapters">
+                      {chs.map(({ chapter, pages: chPages }) => chapterRow(notebook.id, chapter, chPages.length))}
+                      {chs.length === 0 && <p className="rolo-empty">No chapters yet.</p>}
+                    </div>
+                  </>
+                );
+              }}
+            />
+          )}
           <div className="tree-foot">
             {hasTasks && (
               <label className="show-done" title="Tasks ticked more than a week ago are hidden unless this is on">
@@ -810,7 +855,8 @@ export function NotesView(props: Props) {
             onOpen={(table, id) => {
               if (table === "notes") open(id);
               else {
-                setCollapsed((c) => c.filter((x) => x !== id));
+                if (table === "chapters") pickChapter(id);
+                else setFront(id);
                 setView({ kind: "page" });
               }
             }}

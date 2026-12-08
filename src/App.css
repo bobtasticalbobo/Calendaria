@@ -3237,3 +3237,432 @@ input.page-title::placeholder {
   min-height: 0;
   flex: 1 0 auto;
 }
+
+/* Notebook rolodex (0.9.12): index cards on a drum, the axle through the
+   middle of the front card. Cards behind wrap over the top so only their tabs
+   show, passed ones wrap underneath, and the rims turn with the drum. Card
+   positions, clips and the --shade/--hl/--ink/--cut values are written per
+   frame by src/notes/Rolodex.tsx; ROOM_TOP/ROOM_BOTTOM there match the 100px
+   and 40px used here. */
+
+.notes-sidebar .tree {
+  display: flex;
+  flex-direction: column;
+}
+
+.rolo {
+  flex: 1 0 auto;
+  display: flex;
+  flex-direction: column;
+  min-height: 360px;
+  padding: 4px 12px 0;
+}
+
+.rolo-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--mono);
+  font-size: 0.62rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.rolo-label em {
+  margin-left: auto;
+  font-style: normal;
+  color: var(--accent);
+}
+
+.rolo-sound {
+  display: inline-flex;
+  padding: 4px;
+  border: none;
+  background: none;
+  color: var(--faint);
+  cursor: pointer;
+}
+
+.rolo-sound.on {
+  color: var(--muted);
+}
+
+.rolo-sound:hover {
+  color: var(--text);
+}
+
+.rolo-box {
+  --card-h: 230px;
+  --axle: calc(100px + var(--card-h) / 2);
+  position: relative;
+  flex: 1;
+  min-height: 330px;
+  max-height: 480px;
+  margin-top: 4px;
+  outline: none;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: grab;
+}
+
+.rolo-box.grabbing {
+  cursor: grabbing;
+}
+
+/* The drum's housing. */
+.rolo-box::before {
+  content: "";
+  position: absolute;
+  left: -1px;
+  right: -1px;
+  top: 2px;
+  height: calc(var(--card-h) + 132px);
+  border-radius: 18px / 60px;
+  background: linear-gradient(#050505, #151514 30%, #1a1a19 50%, #151514 70%, #050505);
+  box-shadow:
+    inset 0 0 0 1px #222,
+    inset 0 14px 18px #000,
+    inset 0 -14px 18px #000;
+  pointer-events: none;
+}
+
+.rolo-box:focus-visible::before {
+  box-shadow:
+    inset 0 0 0 1px var(--accent),
+    inset 0 14px 18px #000,
+    inset 0 -14px 18px #000;
+}
+
+/* The rims: side bands of the drum with a colour mark per card and minor ticks, turning with it. */
+.rolo-rims {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 2px;
+  height: calc(var(--card-h) + 132px);
+  overflow: hidden;
+  border-radius: 18px / 60px;
+  perspective: 700px;
+  perspective-origin: 50% calc(var(--axle) - 2px);
+  pointer-events: none;
+}
+
+.rolo-rims::before,
+.rolo-rims::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.rolo-rims::before {
+  background: linear-gradient(
+    90deg,
+    transparent 1px,
+    #161615 1px 11px,
+    transparent 11px calc(100% - 11px),
+    #161615 calc(100% - 11px) calc(100% - 1px),
+    transparent calc(100% - 1px)
+  );
+}
+
+.rolo-rims::after {
+  z-index: 1;
+  background:
+    linear-gradient(#000 0, #000c 8%, transparent 34%, transparent 66%, #000c 92%, #000 100%) left / 12px 100% no-repeat,
+    linear-gradient(#000 0, #000c 8%, transparent 34%, transparent 66%, #000c 92%, #000 100%) right / 12px 100%
+      no-repeat,
+    linear-gradient(
+      90deg,
+      transparent 11px,
+      #0006 11px 12px,
+      transparent 12px calc(100% - 12px),
+      #0006 calc(100% - 12px) calc(100% - 11px),
+      transparent 0
+    );
+}
+
+.rolo-rim {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: calc(var(--axle) - 2px);
+  height: 0;
+  transform-style: preserve-3d;
+  transform-origin: 50% 0;
+  will-change: transform;
+}
+
+.rolo-rim i {
+  --c: var(--key);
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -1px;
+  height: 2px;
+  backface-visibility: hidden;
+  opacity: 0.6;
+  background: linear-gradient(
+    90deg,
+    transparent 4px,
+    var(--c) 4px 9px,
+    transparent 9px calc(100% - 9px),
+    var(--c) calc(100% - 9px) calc(100% - 4px),
+    transparent 0
+  );
+}
+
+.rolo-rim i.major {
+  top: -2px;
+  height: 4px;
+  opacity: 1;
+  background: linear-gradient(
+    90deg,
+    transparent 1px,
+    var(--c) 1px 11px,
+    transparent 11px calc(100% - 11px),
+    var(--c) calc(100% - 11px) calc(100% - 1px),
+    transparent 0
+  );
+}
+
+/* The axle's hubs, level with the middle of the front card. */
+.rolo-pin {
+  position: absolute;
+  top: calc(var(--axle) - 8px);
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: radial-gradient(circle, var(--accent) 0 3px, #2a2a28 4px 100%);
+  box-shadow:
+    0 0 0 1px #000,
+    0 2px 4px #000;
+  z-index: 3;
+  pointer-events: none;
+}
+
+.rolo-pin.left {
+  left: -2px;
+}
+
+.rolo-pin.right {
+  right: -2px;
+}
+
+.rolo-stack {
+  position: absolute;
+  inset: 0;
+  perspective: 700px;
+  perspective-origin: 50% var(--axle);
+  pointer-events: none;
+  z-index: 2;
+}
+
+.rolo-card {
+  position: absolute;
+  left: 14px;
+  right: 14px;
+  top: 100px;
+  height: var(--card-h);
+  transform-origin: 50% calc(var(--card-h) / 2);
+  pointer-events: auto;
+  will-change: transform, opacity;
+}
+
+.rolo-tab {
+  position: absolute;
+  top: -20px;
+  max-width: 60%;
+  height: 22px;
+  padding: 3px 9px;
+  border-radius: 6px 6px 0 0;
+  background: var(--c);
+  color: #0b0b0b;
+  font-family: var(--mono);
+  font-size: 0.62rem;
+  font-weight: 800;
+  line-height: 16px;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / calc(var(--hl, 0) * 0.55)),
+    inset 0 -1px 0 #0003;
+  transition: transform 0.14s cubic-bezier(0.2, 0.9, 0.3, 1.3);
+}
+
+.rolo-tab::after,
+.rolo-face::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: #000;
+  opacity: var(--shade, 0);
+  pointer-events: none;
+}
+
+.rolo-tab::after {
+  inset: -2px 0 0;
+}
+
+.rolo-card.lift {
+  --shade: 0 !important;
+}
+
+.rolo-card.lift .rolo-tab {
+  transform: translateY(-3px);
+}
+
+.rolo-card.press .rolo-tab {
+  transform: none;
+  transition-duration: 0.05s;
+}
+
+.rolo-tab.drop-target {
+  outline: 2px solid var(--accent);
+}
+
+.rolo-face {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  border-top: 2px solid var(--c);
+  border-radius: 3px 3px 6px 6px;
+  background: #1b1b1b repeating-linear-gradient(transparent 0 33px, #ffffff08 33px 34px);
+  background-position: 0 40px;
+  box-shadow:
+    0 0 0 1px #000,
+    inset 0 1px 0 rgb(255 255 255 / calc(var(--hl, 0) * 0.18));
+  overflow: hidden;
+}
+
+/* The shadow along the fold where the card coming down cuts the one leaving. */
+.rolo-face::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: var(--cut, -60px);
+  height: 22px;
+  background: linear-gradient(#000d, #0006 40%, transparent);
+  pointer-events: none;
+  z-index: 1;
+}
+
+.rolo-face > :not(.rolo-holes) {
+  opacity: var(--ink, 1);
+}
+
+.rolo-holes {
+  flex: none;
+  height: 12px;
+  margin-top: auto;
+  background:
+    radial-gradient(circle at calc(50% - 21px) 12px, var(--bg) 6px, transparent 7px),
+    radial-gradient(circle at calc(50% + 21px) 12px, var(--bg) 6px, transparent 7px);
+}
+
+.rolo-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 38px;
+  padding: 6px 8px 6px 10px;
+  font-family: var(--mono);
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text);
+}
+
+.rolo-head .tree-title {
+  flex: 1;
+}
+
+.rolo-head .tree-add {
+  margin-left: auto;
+}
+
+/* A long chapter list scrolls inside the card, fading out at the bottom while there is more. */
+.rolo-chapters {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--accent) transparent;
+}
+
+.rolo-chapters.more {
+  mask-image: linear-gradient(#000 calc(100% - 28px), transparent);
+}
+
+.rolo-chapters::-webkit-scrollbar {
+  width: 3px;
+}
+
+.rolo-chapters::-webkit-scrollbar-thumb {
+  border-radius: 2px;
+  background: var(--accent);
+}
+
+.notes-sidebar .rolo-chapters .chapter-row {
+  min-height: 34px;
+  padding: 6px 10px;
+  border-radius: 0;
+  transition:
+    background 0.12s,
+    transform 0.12s cubic-bezier(0.2, 0.9, 0.3, 1.4);
+}
+
+.notes-sidebar .rolo-chapters .chapter-row:hover {
+  transform: translateX(3px);
+}
+
+.notes-sidebar .rolo-chapters .chapter-row:active {
+  transform: translateX(3px) scale(0.97);
+}
+
+.rolo-box.moving .rolo-chapters .chapter-row,
+.rolo-box.moving .rolo-chapters .chapter-row:hover {
+  transition: none;
+  transform: none;
+}
+
+.rolo-chapters .chapter-tab {
+  transition: height 0.15s;
+}
+
+.rolo-chapters .chapter-row:hover .chapter-tab {
+  height: 19px;
+}
+
+.rolo-empty {
+  margin: 8px 12px;
+  color: var(--faint);
+  font-size: 0.8rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rolo-tab {
+    transition: none;
+  }
+}
+
+@media (max-width: 720px) {
+  .rolo-box {
+    min-height: 440px;
+  }
+
+  .notes-sidebar .rolo-chapters .chapter-row {
+    min-height: 44px;
+  }
+}

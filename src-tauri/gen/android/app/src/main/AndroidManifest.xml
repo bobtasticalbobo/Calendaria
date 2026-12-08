@@ -9,6 +9,8 @@
     <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
     <!-- Scanning a PC's pairing QR code (read in the app's web view). -->
     <uses-permission android:name="android.permission.CAMERA" />
+    <!-- A light tick when the notebook rolodex snaps to a card. -->
+    <uses-permission android:name="android.permission.VIBRATE" />
     <uses-feature android:name="android.hardware.camera.any" android:required="false" />
 
     <!-- AndroidTV support -->
