@@ -3519,6 +3519,29 @@ input.page-title::placeholder {
   transform: translateY(-3px);
 }
 
+/* At rest the tab's name is drawn flat over it (see placeLabels), so it is sharp. */
+.rolo-card.flat .rolo-tab {
+  color: transparent;
+}
+
+.rolo-flat {
+  position: absolute;
+  overflow: hidden;
+  color: #0b0b0b;
+  font-family: var(--mono);
+  font-weight: 800;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  pointer-events: none;
+  transition: transform 0.14s cubic-bezier(0.2, 0.9, 0.3, 1.3);
+}
+
+.rolo-flat.lift {
+  transform: translateY(-3px);
+}
+
 .rolo-card.press .rolo-tab {
   transform: none;
   transition-duration: 0.05s;
