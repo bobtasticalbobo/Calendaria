@@ -11,6 +11,7 @@ import { ContextMenu, type MenuItem } from "../ui/ContextMenu";
 import { Popover, TagLabels, TagPicker } from "../ui/TagPicker";
 import {
   type Edit,
+  boldParts,
   checkLines,
   History,
   type Snapshot,
@@ -20,6 +21,7 @@ import {
   toggleCheckboxes,
   toggleTaskAtCursor,
   toggleTaskLine,
+  toggleWrap,
 } from "./editing";
 import { Markdown } from "./Markdown";
 import { type DateMention, expandShortcutBeforeCursor, findDateMentions, writeDate } from "./mentions";
@@ -237,8 +239,8 @@ export function PageEditor(props: Props) {
       edit = continueList(text, at, expanded ? at : end);
       if (!edit && expanded) edit = { value: expanded.value, start: expanded.cursor, end: expanded.cursor };
     } else if (e.key === "Tab") edit = indentLines(value, start, end, e.shiftKey);
-    else if (e.key === "b" && (e.ctrlKey || e.metaKey)) edit = wrap(value, start, end, "**");
-    else if (e.key === "i" && (e.ctrlKey || e.metaKey)) edit = wrap(value, start, end, "*");
+    else if (e.key === "b" && (e.ctrlKey || e.metaKey)) edit = toggleWrap(value, start, end, "**");
+    else if (e.key === "i" && (e.ctrlKey || e.metaKey)) edit = toggleWrap(value, start, end, "*");
     if (edit) {
       e.preventDefault();
       apply(edit);
@@ -280,6 +282,13 @@ export function PageEditor(props: Props) {
       const { selectionStart: start, selectionEnd: end } = el;
       apply({ value: toggleTaskLine(body, line), start, end });
     } else write(toggleTaskLine(body, line));
+  }
+
+  function addBold() {
+    const el = area.current;
+    if (!el) return;
+    el.focus();
+    apply(toggleWrap(body, el.selectionStart, el.selectionEnd, "**"));
   }
 
   function addCheckboxes() {
@@ -530,7 +539,7 @@ export function PageEditor(props: Props) {
                   <Fragment key={i}>
                     {i > 0 && "\n"}
                     {typeof l === "string" ? (
-                      l
+                      mirrorText(l, "t")
                     ) : (
                       <>
                         {l.lead}
@@ -545,7 +554,7 @@ export function PageEditor(props: Props) {
                             onChange={() => tickWhileWriting(l.line)}
                           />
                         </span>
-                        <span className={l.done ? "mirror-done" : undefined}>{l.rest}</span>
+                        <span className={l.done ? "mirror-done" : undefined}>{mirrorText(l.rest, "r")}</span>
                       </>
                     )}
                   </Fragment>
@@ -586,6 +595,17 @@ export function PageEditor(props: Props) {
             <span>Double-click to write</span>
           )}
           <span className="spacer" />
+          <button
+            type="button"
+            className="quiet insert-bold"
+            title="Bold (Ctrl+B)"
+            aria-label="Bold"
+            disabled={mode !== "edit"}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={addBold}
+          >
+            B
+          </button>
           <button
             type="button"
             className="quiet insert-check"
@@ -722,10 +742,22 @@ export function PageEditor(props: Props) {
   );
 }
 
-function wrap(value: string, start: number, end: number, mark: string): Edit {
-  const inner = value.slice(start, end);
-  const next = value.slice(0, start) + mark + inner + mark + value.slice(end);
-  return { value: next, start: start + mark.length, end: end + mark.length };
+/**
+ * Text for the writing view with **bold** drawn bold. The markers stay (dimmed) and
+ * the bold is a faux bold that adds no width, so the text stays under the caret.
+ */
+function mirrorText(text: string, key: string) {
+  const parts = boldParts(text);
+  if (parts.length === 1) return text;
+  return parts.map((p, i) =>
+    p.kind === "plain" ? (
+      <Fragment key={`${key}${i}`}>{p.text}</Fragment>
+    ) : (
+      <span key={`${key}${i}`} className={p.kind === "mark" ? "mirror-mark" : "mirror-bold"}>
+        {p.text}
+      </span>
+    ),
+  );
 }
 
 interface RemindProps {
