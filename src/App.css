@@ -1590,6 +1590,23 @@ button:hover {
   cursor: pointer;
 }
 
+/* **bold** while writing: brighter with a faux bold that adds no width (a real
+   font-weight would push the text after it away from the caret), markers dimmed. */
+.mirror-bold {
+  color: #fff;
+  text-shadow: 0.5px 0 0 currentColor;
+}
+
+.mirror-mark {
+  color: var(--faint);
+}
+
+.insert-bold {
+  font-weight: 700;
+  font-size: 0.85rem;
+  min-width: 26px;
+}
+
 .mirror-done {
   color: var(--muted);
   text-decoration: line-through;

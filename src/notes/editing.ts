@@ -235,3 +235,43 @@ export function checkLines(value: string): (string | CheckLine)[] {
     return { line, lead: m[1], marker: m[2], done: m[3] !== " ", rest: text.slice(m[0].length) };
   });
 }
+
+/**
+ * Ctrl+B / the B key: puts `mark` around the selection, or takes it away when the
+ * selection is already wrapped. Spaces at the ends of the selection stay outside,
+ * so " 50% Eksam" becomes " **50% Eksam**".
+ */
+export function toggleWrap(value: string, start: number, end: number, mark: string): Edit {
+  const n = mark.length;
+  const inner = value.slice(start, end);
+  // Markers just outside the selection, or the selection itself starting and ending with them.
+  if (value.slice(start - n, start) === mark && value.slice(end, end + n) === mark && start >= n)
+    return { value: value.slice(0, start - n) + inner + value.slice(end + n), start: start - n, end: end - n };
+  if (inner.length >= 2 * n && inner.startsWith(mark) && inner.endsWith(mark))
+    return { value: value.slice(0, start) + inner.slice(n, -n) + value.slice(end), start, end: end - 2 * n };
+  const lead = inner.length - inner.trimStart().length;
+  const trail = inner.trim() ? inner.length - inner.trimEnd().length : 0;
+  const a = start + lead;
+  const b = end - trail;
+  const next = value.slice(0, a) + mark + value.slice(a, b) + mark + value.slice(b);
+  return { value: next, start: a + n, end: b + n };
+}
+
+/** A run of text in the writing view: plain, a `**` marker, or bold text between markers. */
+export interface BoldPart {
+  text: string;
+  kind: "plain" | "mark" | "bold";
+}
+
+/** Splits text into plain and **bold** runs, matching how reading renders bold. */
+export function boldParts(text: string): BoldPart[] {
+  const out: BoldPart[] = [];
+  let at = 0;
+  for (const m of text.matchAll(/\*\*([^*\n]+)\*\*/g)) {
+    if (m.index > at) out.push({ text: text.slice(at, m.index), kind: "plain" });
+    out.push({ text: "**", kind: "mark" }, { text: m[1], kind: "bold" }, { text: "**", kind: "mark" });
+    at = m.index + m[0].length;
+  }
+  if (at < text.length || out.length === 0) out.push({ text: text.slice(at), kind: "plain" });
+  return out;
+}
