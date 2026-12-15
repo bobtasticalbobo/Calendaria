@@ -313,6 +313,12 @@ export function PageEditor(props: Props) {
   }, [mode]);
 
   const checks = useMemo(() => checkLines(body), [body]);
+  /** Where each line starts in the text, to tell when the cursor is inside some bold. */
+  const lineStarts = useMemo(() => {
+    const starts = [0];
+    for (let i = body.indexOf("\n"); i !== -1; i = body.indexOf("\n", i + 1)) starts.push(i + 1);
+    return starts;
+  }, [body]);
 
   /**
    * Our own right-click menu on the page text, so it can offer Checkbox. Shift
@@ -539,7 +545,7 @@ export function PageEditor(props: Props) {
                   <Fragment key={i}>
                     {i > 0 && "\n"}
                     {typeof l === "string" ? (
-                      mirrorText(l, "t")
+                      mirrorText(l, "t", lineStarts[i], cursor)
                     ) : (
                       <>
                         {l.lead}
@@ -554,7 +560,7 @@ export function PageEditor(props: Props) {
                             onChange={() => tickWhileWriting(l.line)}
                           />
                         </span>
-                        <span className={l.done ? "mirror-done" : undefined}>{mirrorText(l.rest, "r")}</span>
+                        <span className={l.done ? "mirror-done" : undefined}>{mirrorText(l.rest, "r", lineStarts[i] + l.lead.length + l.marker.length, cursor)}</span>
                       </>
                     )}
                   </Fragment>
@@ -743,21 +749,35 @@ export function PageEditor(props: Props) {
 }
 
 /**
- * Text for the writing view with **bold** drawn bold. The markers stay (dimmed) and
- * the bold is a faux bold that adds no width, so the text stays under the caret.
+ * Text for the writing view with **bold** drawn bold. The markers can't be taken
+ * out (the textarea above still has them, and the caret must line up), so they
+ * are drawn see-through, and only show, dimmed, while the cursor is inside that
+ * bold run. The bold is a faux bold that adds no width, for the same reason.
+ * `at` is where `text` starts in the page; `cursor` is the caret, or null.
  */
-function mirrorText(text: string, key: string) {
+function mirrorText(text: string, key: string, at: number, cursor: number | null) {
   const parts = boldParts(text);
   if (parts.length === 1) return text;
-  return parts.map((p, i) =>
-    p.kind === "plain" ? (
-      <Fragment key={`${key}${i}`}>{p.text}</Fragment>
-    ) : (
-      <span key={`${key}${i}`} className={p.kind === "mark" ? "mirror-mark" : "mirror-bold"}>
-        {p.text}
-      </span>
-    ),
-  );
+  const out = [];
+  let pos = at;
+  for (let i = 0; i < parts.length; i++) {
+    const p = parts[i];
+    if (p.kind === "plain") out.push(<Fragment key={`${key}${i}`}>{p.text}</Fragment>);
+    else if (p.kind === "bold") out.push(<span key={`${key}${i}`} className="mirror-bold">{p.text}</span>);
+    else {
+      // A run is open marker, bold, close marker: find its span from either end.
+      const runStart = parts[i + 1]?.kind === "bold" ? pos : pos - parts[i - 1].text.length - 2;
+      const runEnd = runStart + 4 + (parts[i + 1]?.kind === "bold" ? parts[i + 1] : parts[i - 1]).text.length;
+      const near = cursor !== null && cursor >= runStart && cursor <= runEnd;
+      out.push(
+        <span key={`${key}${i}`} className={near ? "mirror-mark" : "mirror-mark hidden"}>
+          {p.text}
+        </span>,
+      );
+    }
+    pos += p.text.length;
+  }
+  return out;
 }
 
 interface RemindProps {
