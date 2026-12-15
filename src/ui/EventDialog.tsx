@@ -60,7 +60,7 @@ function allTimeZones(): string[] {
   return timeZones;
 }
 
-interface FormState {
+export interface FormState {
   title: string;
   calendarId: string;
   location: string;
@@ -150,6 +150,20 @@ function timingFromForm(f: FormState): EventTiming {
   };
 }
 
+/**
+ * While creating an event, the end follows the start (start + 1 hour, or the
+ * same day for all-day events) until the user sets the end themselves.
+ */
+export function withEndFollowingStart(f: FormState): FormState {
+  try {
+    if (f.allDay) return { ...f, endDate: f.startDate };
+    const end = Temporal.PlainDateTime.from(`${f.startDate}T${f.startTime}`).add({ hours: 1 });
+    return { ...f, endDate: end.toPlainDate().toString(), endTime: hhmm(end) };
+  } catch {
+    return f;
+  }
+}
+
 export function EventDialog({ target, calendars, tags, zone, onCreateTag, onSave, onDelete, onClose }: Props) {
   const [form, setForm] = useState(() => initialState(target, calendars, zone));
   const [newTag, setNewTag] = useState("");
@@ -158,6 +172,14 @@ export function EventDialog({ target, calendars, tags, zone, onCreateTag, onSave
   const set = (patch: Partial<FormState>) => setForm((f) => ({ ...f, ...patch }));
 
   const editing = target.kind === "edit" ? target.item : null;
+  // New events only: the end tracks the start until the end is edited by hand.
+  const [endTouched, setEndTouched] = useState(false);
+  const setStart = (patch: Partial<FormState>) =>
+    setForm((f) => (editing || endTouched ? { ...f, ...patch } : withEndFollowingStart({ ...f, ...patch })));
+  const setEnd = (patch: Partial<FormState>) => {
+    setEndTouched(true);
+    set(patch);
+  };
   const repeats = !!editing?.event.recurrence;
   const startDate = useMemo(() => {
     try {
@@ -227,22 +249,22 @@ export function EventDialog({ target, calendars, tags, zone, onCreateTag, onSave
           <DateInput
             aria-label="Start day"
             value={plainDate(form.startDate)}
-            onChange={(d) => set({ startDate: d.toString() })}
+            onChange={(d) => setStart({ startDate: d.toString() })}
           />
           {!form.allDay && (
             <TimeInput
               aria-label="Start time"
               value={plainTime(form.startTime)}
-              onChange={(t) => set({ startTime: t.toString({ smallestUnit: "minute" }) })}
+              onChange={(t) => setStart({ startTime: t.toString({ smallestUnit: "minute" }) })}
             />
           )}
           <span>to</span>
-          <DateInput aria-label="End day" value={plainDate(form.endDate)} onChange={(d) => set({ endDate: d.toString() })} />
+          <DateInput aria-label="End day" value={plainDate(form.endDate)} onChange={(d) => setEnd({ endDate: d.toString() })} />
           {!form.allDay && (
             <TimeInput
               aria-label="End time"
               value={plainTime(form.endTime)}
-              onChange={(t) => set({ endTime: t.toString({ smallestUnit: "minute" }) })}
+              onChange={(t) => setEnd({ endTime: t.toString({ smallestUnit: "minute" }) })}
             />
           )}
         </div>
