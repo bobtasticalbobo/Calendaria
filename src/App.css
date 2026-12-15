@@ -1601,6 +1601,10 @@ button:hover {
   color: var(--faint);
 }
 
+.mirror-mark.hidden {
+  color: transparent;
+}
+
 .insert-bold {
   font-weight: 700;
   font-size: 0.85rem;
