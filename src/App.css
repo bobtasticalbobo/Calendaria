@@ -1591,18 +1591,11 @@ button:hover {
 }
 
 /* **bold** while writing: brighter with a faux bold that adds no width (a real
-   font-weight would push the text after it away from the caret), markers dimmed. */
+   font-weight would push the text after it away from the caret). Its markers are
+   invisible zero-width marks (BOLD_MARK). */
 .mirror-bold {
   color: #fff;
   text-shadow: 0.5px 0 0 currentColor;
-}
-
-.mirror-mark {
-  color: var(--faint);
-}
-
-.mirror-mark.hidden {
-  color: transparent;
 }
 
 .insert-bold {
