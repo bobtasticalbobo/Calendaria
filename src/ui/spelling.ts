@@ -30,8 +30,8 @@ export function selectedWord(text: string, start: number, end: number): Selected
   if (end <= start || end - start > 60) return null;
   let s = start;
   let e = end;
-  while (s < e && /[\s.,;:!?"“”„«»()[\]{}*_#]/u.test(text[s])) s++;
-  while (e > s && /[\s.,;:!?"“”„«»()[\]{}*_#]/u.test(text[e - 1])) e--;
+  while (s < e && /[\s.,;:!?"“”„«»()[\]{}*_#\u2063]/u.test(text[s])) s++;
+  while (e > s && /[\s.,;:!?"“”„«»()[\]{}*_#\u2063]/u.test(text[e - 1])) e--;
   const word = text.slice(s, e);
   if (word.length < 2 || !LETTERS.test(word)) return null;
   return { word, start: s, end: e };

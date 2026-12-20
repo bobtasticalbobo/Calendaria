@@ -23,3 +23,32 @@ describe("bold", () => {
     expect(boldParts("a **b** c").map((p) => p.kind)).toEqual(["plain", "mark", "bold", "mark", "plain"]);
   });
 });
+
+import { deleteBesideMarks, fromShown, toShown } from "../src/notes/editing";
+
+describe("invisible bold markers", () => {
+  const M = "\u2063";
+  it("shows bold markers as zero-width marks, one for one", () => {
+    const v = "a **b c** d ** x";
+    const s = toShown(v);
+    expect(s).toBe(`a ${M}${M}b c${M}${M} d ** x`);
+    expect(s.length).toBe(v.length);
+    expect(fromShown(s)).toBe(v);
+  });
+  it("backspace after bold deletes its last letter", () => {
+    expect(deleteBesideMarks("a **bc** d", 8, false)).toEqual({ value: "a **b** d", start: 7, end: 7 });
+  });
+  it("backspace on a one-letter bold removes it whole", () => {
+    expect(deleteBesideMarks("a **b** d", 7, false)).toEqual({ value: "a  d", start: 2, end: 2 });
+  });
+  it("backspace at the start of bold deletes the letter before", () => {
+    expect(deleteBesideMarks("ab**cd**", 4, false)).toEqual({ value: "a**cd**", start: 3, end: 3 });
+  });
+  it("delete before bold deletes its first letter", () => {
+    expect(deleteBesideMarks("a **bc** d", 2, true)).toEqual({ value: "a **c** d", start: 2, end: 2 });
+    expect(deleteBesideMarks("a **bc** d", 6, true)).toEqual({ value: "a **bc**d", start: 6, end: 6 });
+  });
+  it("leaves other places alone", () => {
+    expect(deleteBesideMarks("a **bc** d", 5, false)).toBeNull();
+  });
+});

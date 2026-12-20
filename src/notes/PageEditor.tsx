@@ -1,5 +1,5 @@
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { NoteReminder } from "../db/noteReminders";
 import type { Note, NoteInput } from "../db/notes";
 import type { Tag } from "../db/tags";
@@ -11,7 +11,11 @@ import { ContextMenu, type MenuItem } from "../ui/ContextMenu";
 import { Popover, TagLabels, TagPicker } from "../ui/TagPicker";
 import {
   type Edit,
+  BOLD_MARK,
   boldParts,
+  deleteBesideMarks,
+  fromShown,
+  toShown,
   checkLines,
   History,
   type Snapshot,
@@ -115,7 +119,7 @@ export function PageEditor(props: Props) {
     }
   }, [page.body]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (selection.current && area.current) {
       area.current.setSelectionRange(selection.current.start, selection.current.end);
       selection.current = null;
@@ -213,7 +217,8 @@ export function PageEditor(props: Props) {
 
   function onKeyDown(e: React.KeyboardEvent<HTMLTextAreaElement>) {
     if (e.nativeEvent.isComposing) return;
-    const { value, selectionStart: start, selectionEnd: end } = e.currentTarget;
+    const { selectionStart: start, selectionEnd: end } = e.currentTarget;
+    const value = fromShown(e.currentTarget.value);
     const mod = e.ctrlKey || e.metaKey;
     const key = e.key.toLowerCase();
     if (mod && !e.altKey && (key === "z" || key === "y")) {
@@ -229,8 +234,28 @@ export function PageEditor(props: Props) {
       t?.setSelectionRange(t.value.length, t.value.length);
       return;
     }
+    // Left and Right step over invisible bold marks, so each press moves one letter.
+    if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && start === end && !mod && !e.shiftKey && !e.altKey) {
+      const shown = e.currentTarget.value;
+      const right = e.key === "ArrowRight";
+      let p = start;
+      if (right) {
+        while (shown[p] === BOLD_MARK) p++;
+        if (p < shown.length) p += /[\uD800-\uDBFF]/.test(shown[p]) ? 2 : 1;
+      } else {
+        while (shown[p - 1] === BOLD_MARK) p--;
+        if (p > 0) p -= /[\uDC00-\uDFFF]/.test(shown[p - 1]) ? 2 : 1;
+      }
+      if (p !== start + (right ? 1 : -1)) {
+        e.preventDefault();
+        e.currentTarget.setSelectionRange(p, p);
+      }
+      return;
+    }
     let edit: Edit | null = null;
-    if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) edit = toggleTaskAtCursor(value, start);
+    if ((e.key === "Backspace" || e.key === "Delete") && start === end && !mod && !e.altKey)
+      edit = deleteBesideMarks(value, start, e.key === "Delete");
+    else if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) edit = toggleTaskAtCursor(value, start);
     else if (e.key === "Enter" && !e.shiftKey) {
       // An @shortcut right before the cursor becomes a date first, then the list carries on.
       const expanded = expandShortcutBeforeCursor(`${value.slice(0, start)}\n${value.slice(end)}`, start + 1, today);
@@ -248,7 +273,8 @@ export function PageEditor(props: Props) {
   }
 
   function onInput(e: React.ChangeEvent<HTMLTextAreaElement>) {
-    const { value, selectionStart, selectionEnd } = e.currentTarget;
+    const { selectionStart, selectionEnd } = e.currentTarget;
+    const value = fromShown(e.currentTarget.value);
     const native = e.nativeEvent as InputEvent;
     const inserting = native.inputType === "insertText" || native.inputType === "insertCompositionText";
     const typing = inserting || native.inputType === "deleteContentBackward" || native.inputType === "deleteContentForward";
@@ -261,6 +287,9 @@ export function PageEditor(props: Props) {
       return;
     }
     if (typing && !/\s/.test(native.data ?? "")) history.current.typed(selectionStart);
+    // Typing the closing "**" turns markers invisible: React then rewrites the
+    // field, so put the caret back where it was.
+    if (toShown(value) !== e.currentTarget.value) selection.current = { start: selectionStart, end: selectionEnd };
     lastSel.current = { start: selectionStart, end: selectionEnd };
     write(value);
     setCursor(selectionStart);
@@ -306,19 +335,23 @@ export function PageEditor(props: Props) {
     const onSpell = (e: Event) => {
       const { start, end, text } = (e as CustomEvent<{ start: number; end: number; text: string }>).detail;
       e.preventDefault();
-      applyRef.current(insertText(el.value, start, end, text));
+      applyRef.current(insertText(fromShown(el.value), start, end, text));
     };
     el.addEventListener("spellreplace", onSpell);
     return () => el.removeEventListener("spellreplace", onSpell);
   }, [mode]);
 
   const checks = useMemo(() => checkLines(body), [body]);
-  /** Where each line starts in the text, to tell when the cursor is inside some bold. */
-  const lineStarts = useMemo(() => {
-    const starts = [0];
-    for (let i = body.indexOf("\n"); i !== -1; i = body.indexOf("\n", i + 1)) starts.push(i + 1);
-    return starts;
-  }, [body]);
+  const shown = useMemo(() => toShown(body), [body]);
+
+  /** Ctrl+C / Ctrl+X copy the real `**`, not the invisible marks. */
+  function copyShown(e: React.ClipboardEvent<HTMLTextAreaElement>, cut: boolean) {
+    const { selectionStart: start, selectionEnd: end } = e.currentTarget;
+    if (start === end) return;
+    e.preventDefault();
+    e.clipboardData.setData("text/plain", body.slice(start, end));
+    if (cut) apply(insertText(body, start, end, ""));
+  }
 
   /**
    * Our own right-click menu on the page text, so it can offer Checkbox. Shift
@@ -332,14 +365,15 @@ export function PageEditor(props: Props) {
     e.preventDefault();
     e.stopPropagation();
     const el = e.currentTarget;
-    const unbox = toggleCheckboxes(el.value, el.selectionStart, el.selectionEnd).value.length < el.value.length;
+    const unbox = toggleCheckboxes(body, el.selectionStart, el.selectionEnd).value.length < body.length;
     setMenu({ x: e.clientX, y: e.clientY, selected: el.selectionStart !== el.selectionEnd, unbox });
   }
 
   async function copy(cut: boolean) {
     const el = area.current;
     if (!el || el.selectionStart === el.selectionEnd) return;
-    const { selectionStart: start, selectionEnd: end, value } = el;
+    const { selectionStart: start, selectionEnd: end } = el;
+    const value = fromShown(el.value);
     el.focus();
     try {
       await navigator.clipboard.writeText(value.slice(start, end));
@@ -355,7 +389,7 @@ export function PageEditor(props: Props) {
     el.focus();
     try {
       const text = await navigator.clipboard.readText();
-      if (text) apply(insertText(el.value, el.selectionStart, el.selectionEnd, text));
+      if (text) apply(insertText(body, el.selectionStart, el.selectionEnd, text));
     } catch {
       // No clipboard access: Ctrl+V still works.
     }
@@ -545,7 +579,7 @@ export function PageEditor(props: Props) {
                   <Fragment key={i}>
                     {i > 0 && "\n"}
                     {typeof l === "string" ? (
-                      mirrorText(l, "t", lineStarts[i], cursor)
+                      mirrorText(l, "t")
                     ) : (
                       <>
                         {l.lead}
@@ -560,7 +594,7 @@ export function PageEditor(props: Props) {
                             onChange={() => tickWhileWriting(l.line)}
                           />
                         </span>
-                        <span className={l.done ? "mirror-done" : undefined}>{mirrorText(l.rest, "r", lineStarts[i] + l.lead.length + l.marker.length, cursor)}</span>
+                        <span className={l.done ? "mirror-done" : undefined}>{mirrorText(l.rest, "r")}</span>
                       </>
                     )}
                   </Fragment>
@@ -570,15 +604,24 @@ export function PageEditor(props: Props) {
               <textarea
                 ref={area}
                 className="page-text page-input"
-                value={body}
+                value={shown}
                 placeholder="Write here. Type a date like 24/10/2026, or @tomorrow, @fri, @+3, and you can get a reminder that day."
                 onChange={onInput}
                 onKeyDown={onKeyDown}
                 onSelect={(e) => {
-                  const { selectionStart: start, selectionEnd: end } = e.currentTarget;
+                  const el = e.currentTarget;
+                  let { selectionStart: start, selectionEnd: end } = el;
+                  // Never leave the caret between the two invisible marks of a "**":
+                  // step on in the way it was going.
+                  if (start === end && el.value[start - 1] === BOLD_MARK && el.value[start] === BOLD_MARK) {
+                    start = end = start < lastSel.current.start ? start - 1 : start + 1;
+                    el.setSelectionRange(start, end);
+                  }
                   lastSel.current = { start, end };
                   setCursor(start);
                 }}
+                onCopy={(e) => copyShown(e, false)}
+                onCut={(e) => copyShown(e, true)}
                 onContextMenu={onTextMenu}
                 onBlur={flush}
               />
@@ -749,35 +792,22 @@ export function PageEditor(props: Props) {
 }
 
 /**
- * Text for the writing view with **bold** drawn bold. The markers can't be taken
- * out (the textarea above still has them, and the caret must line up), so they
- * are drawn see-through, and only show, dimmed, while the cursor is inside that
- * bold run. The bold is a faux bold that adds no width, for the same reason.
- * `at` is where `text` starts in the page; `cursor` is the caret, or null.
+ * Text for the writing view with **bold** drawn bold. The markers are drawn as the
+ * same invisible, zero-width marks the textarea holds, so bold reads like ordinary
+ * text. The bold is a faux bold that adds no width, so the caret stays in place.
  */
-function mirrorText(text: string, key: string, at: number, cursor: number | null) {
+function mirrorText(text: string, key: string) {
   const parts = boldParts(text);
   if (parts.length === 1) return text;
-  const out = [];
-  let pos = at;
-  for (let i = 0; i < parts.length; i++) {
-    const p = parts[i];
-    if (p.kind === "plain") out.push(<Fragment key={`${key}${i}`}>{p.text}</Fragment>);
-    else if (p.kind === "bold") out.push(<span key={`${key}${i}`} className="mirror-bold">{p.text}</span>);
-    else {
-      // A run is open marker, bold, close marker: find its span from either end.
-      const runStart = parts[i + 1]?.kind === "bold" ? pos : pos - parts[i - 1].text.length - 2;
-      const runEnd = runStart + 4 + (parts[i + 1]?.kind === "bold" ? parts[i + 1] : parts[i - 1]).text.length;
-      const near = cursor !== null && cursor >= runStart && cursor <= runEnd;
-      out.push(
-        <span key={`${key}${i}`} className={near ? "mirror-mark" : "mirror-mark hidden"}>
-          {p.text}
-        </span>,
-      );
-    }
-    pos += p.text.length;
-  }
-  return out;
+  return parts.map((p, i) =>
+    p.kind === "bold" ? (
+      <span key={`${key}${i}`} className="mirror-bold">
+        {p.text}
+      </span>
+    ) : (
+      <Fragment key={`${key}${i}`}>{p.kind === "mark" ? BOLD_MARK + BOLD_MARK : p.text}</Fragment>
+    ),
+  );
 }
 
 interface RemindProps {

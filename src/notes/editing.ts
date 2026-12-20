@@ -275,3 +275,60 @@ export function boldParts(text: string): BoldPart[] {
   if (at < text.length || out.length === 0) out.push({ text: text.slice(at), kind: "plain" });
   return out;
 }
+
+/**
+ * While writing, the `**` around bold text are shown as this invisible character,
+ * which takes no width, so bold reads like ordinary text. One for one, so every
+ * position in the shown text is the same position in the page.
+ */
+export const BOLD_MARK = "\u2063";
+
+/** Where each **bold** run starts (its opening `**`) and ends (after its closing `**`). */
+export function boldRuns(value: string): { start: number; end: number }[] {
+  return [...value.matchAll(/\*\*([^*\n]+)\*\*/g)].map((m) => ({ start: m.index, end: m.index + m[0].length }));
+}
+
+/** The page as shown while writing: bold markers made invisible. */
+export function toShown(value: string): string {
+  let out = "";
+  let at = 0;
+  for (const r of boldRuns(value)) {
+    out += value.slice(at, r.start) + BOLD_MARK + BOLD_MARK + value.slice(r.start + 2, r.end - 2) + BOLD_MARK + BOLD_MARK;
+    at = r.end;
+  }
+  return out + value.slice(at);
+}
+
+/** Back from the shown text to the page. */
+export function fromShown(shown: string): string {
+  return shown.replaceAll(BOLD_MARK, "*");
+}
+
+/**
+ * Backspace (or Delete, `forward`) right beside invisible bold markers: steps over
+ * them and deletes the letter behind, as if they weren't there. Deleting the last
+ * bold letter takes the markers away too. Null when no markers are beside `pos`.
+ */
+export function deleteBesideMarks(value: string, pos: number, forward: boolean): Edit | null {
+  for (const r of boldRuns(value)) {
+    const inner = r.end - r.start - 4;
+    const dropRun = (): Edit => ({ value: value.slice(0, r.start) + value.slice(r.end), start: r.start, end: r.start });
+    /** Deletes the character ending (backward) or starting (forward) at `at`, keeping emoji whole. */
+    const cut = (at: number, caret: number): Edit => {
+      let from = at;
+      let to = at + 1;
+      if (!forward && at > 0 && /[\uDC00-\uDFFF]/.test(value[at]) && /[\uD800-\uDBFF]/.test(value[at - 1])) from--;
+      if (forward && /[\uD800-\uDBFF]/.test(value[at]) && /[\uDC00-\uDFFF]/.test(value[at + 1] ?? "")) to++;
+      const c = forward ? caret : caret - (to - from);
+      return { value: value.slice(0, from) + value.slice(to), start: c, end: c };
+    };
+    if (!forward) {
+      if (pos === r.end) return inner <= 1 ? dropRun() : cut(r.end - 3, pos);
+      if (pos === r.start + 2) return r.start === 0 ? { value, start: pos, end: pos } : cut(r.start - 1, pos);
+    } else {
+      if (pos === r.start) return inner <= 1 ? dropRun() : cut(r.start + 2, pos);
+      if (pos === r.end - 2) return r.end >= value.length ? { value, start: pos, end: pos } : cut(r.end, pos);
+    }
+  }
+  return null;
+}
